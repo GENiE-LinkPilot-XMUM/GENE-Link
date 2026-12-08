@@ -1,0 +1,9 @@
+﻿kinepilot.db
+__pycache__/
+
+data/
+
+进度.md
+CLAUDE.md
+*.db
+.env

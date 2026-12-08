@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KinePilot</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>KinePilot</h1>
+  <span class="note">ACL 康复依从性教练 · 演示用模拟数据 · 非医疗建议</span>
+</header>
+<main>
+  <section class="cam">
+    <div class="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div id="alert" class="alert" hidden>超出本阶段屈膝上限</div>
+    </div>
+    <div class="stats">
+      <div><b id="sAngle">--</b><small>屈膝角 °</small></div>
+      <div><b id="sReps">0</b><small>次数 / <span id="sTarget">10</span></small></div>
+      <div><b id="sMax">0</b><small>最大屈膝 °</small></div>
+      <div><b id="sValgus">0</b><small>内扣</small></div>
+      <div><b id="sOver">0</b><small>超限</small></div>
+    </div>
+  </section>
+  <aside>
+    <label>术后周数 <input id="week" type="number" min="0" max="52" value="4"></label>
+    <label>机位
+      <select id="view">
+        <option value="side">侧面（测屈膝）</option>
+        <option value="front">正面（测内扣+屈膝）</option>
+      </select>
+    </label>
+    <details><summary>采集训练数据（给内部 ML，只存关键点）</summary>
+      <label><input type="checkbox" id="recOn"> 录制模式（不提交给 Agent）</label>
+      <label>受试者 ID <input id="recSubject" maxlength="20" value="s1"></label>
+      <label>动作类别
+        <select id="recLabel">
+          <option value="correct">correct 正确</option>
+          <option value="valgus">valgus 膝内扣</option>
+          <option value="too_fast">too_fast 太快</option>
+          <option value="too_shallow">too_shallow 太浅</option>
+        </select>
+      </label>
+    </details>
+    <p id="plan" class="plan"></p>
+    <p id="ask" hidden><b>Agent 追问：</b><span id="askQ"></span><br><input id="askA" maxlength="200" placeholder="简短回答（可留空）"></p>
+    <div class="row">
+      <button id="btnStart">开始训练</button>
+      <button id="btnFinish" disabled>结束并提交</button>
+    </div>
+    <p id="status" class="status">加载模型中…</p>
+    <div id="vas" hidden>
+      <label>疼痛自评（0-10）<input id="pain" type="range" min="0" max="10" value="0"> <b id="painVal">0</b></label>
+      <button id="btnSubmit">提交给 Agent</button>
+    </div>
+    <div id="result" hidden></div>
+    <h3>最近记录</h3>
+    <ul id="history"></ul>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
