@@ -6,8 +6,9 @@ AI agent for ACL rehabilitation adherence coaching. Runs a pose model in the bro
 
 ## Author
 
-- **Yeo Jin Hong** — first author, design and implementation
-- Contributors: _to be added_
+- **Yeo Jin Hong** — Leader
+- **Chen XiangYu** — HACKER
+- **Yang ChengHui** -BACKEND
 
 ## How it works
 
