@@ -1,4 +1,4 @@
-﻿# KinePilot (geneLin)
+﻿# GENE-LINK健灵
 
 AI agent for ACL rehabilitation adherence coaching. Runs a pose model in the browser, and an LLM planning agent behind deterministic safety guardrails.
 
