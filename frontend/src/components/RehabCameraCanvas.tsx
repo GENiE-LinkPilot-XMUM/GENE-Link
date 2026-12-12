@@ -5,10 +5,23 @@ import { EXERCISES } from "@/lib/exercises";
 import { ExerciseFSM, FaultReason, SessionCounters } from "@/lib/exerciseFsm";
 import { OneEuroFilter } from "@/lib/oneEuroFilter";
 import { BiomechanicsFrame, extractBiomechanics, Point2D } from "@/lib/poseMath";
-import { CameraView, ErrorKeyframe, ExerciseId, TargetSide } from "@/lib/types";
+import { CameraView, ErrorKeyframe, ExerciseId, RepCapture, TargetSide } from "@/lib/types";
 import { VoiceCoach } from "@/lib/voiceCoach";
 
 export type VideoSourceMode = "camera" | "preset" | "synthetic";
+
+/**
+ * MediaPipe Pose returns 33 landmarks. We only *measure* hip/knee/ankle (plus shoulder for SLR), but we
+ * draw the whole body so it is obvious that full pose tracking is running. Face landmarks (0-10) are
+ * skipped: they jitter and add nothing to a rehab demo.
+ */
+const BODY_CONNECTIONS: Array<[number, number]> = [
+  [11, 12], [11, 23], [12, 24], [23, 24],                        // shoulders + trunk
+  [11, 13], [13, 15], [15, 17], [15, 19], [15, 21], [17, 19],    // left arm
+  [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],    // right arm
+  [23, 25], [25, 27], [27, 29], [27, 31], [29, 31],              // left leg
+  [24, 26], [26, 28], [28, 30], [28, 32], [30, 32],              // right leg
+];
 
 export interface LiveTelemetry {
   primaryAngleDeg: number;
@@ -22,6 +35,11 @@ export interface LiveTelemetry {
   activeFaults: FaultReason[];
   cueText: string;
   usedWorldLandmarks: boolean;
+  /** How many of the 33 pose landmarks were received this frame (0 when nothing is detected). */
+  landmarkCount: number;
+  /** "2D" = image-plane angle (accurate for side views), "3D" = world landmarks (needed for front views). */
+  angleSource: "2D" | "3D";
+  confidence: number;
   detectedSide: "L" | "R";
   counters: SessionCounters;
 }
@@ -37,8 +55,12 @@ interface Props {
   sessionResetToken: number;
   onTelemetry: (t: LiveTelemetry) => void;
   onKeyframeCaptured: (kf: ErrorKeyframe) => void;
+  /** Fires once per completed rep with its phase-normalised angle trace (reference matching). */
+  onRepCaptured?: (rep: RepCapture) => void;
   onStatusChange?: (msg: string) => void;
   onSourceModeChange?: (mode: VideoSourceMode) => void;
+  /** True when a frame source is actually live (camera running / preset loaded / synthetic). */
+  onSourceReady?: (ready: boolean) => void;
 }
 
 const DEFAULT_TELEMETRY: LiveTelemetry = {
@@ -53,6 +75,9 @@ const DEFAULT_TELEMETRY: LiveTelemetry = {
   activeFaults: [],
   cueText: "Stand in frame to begin",
   usedWorldLandmarks: true,
+  landmarkCount: 0,
+  angleSource: "3D",
+  confidence: 0,
   detectedSide: "L",
   counters: {
     reps: 0,
@@ -76,18 +101,30 @@ export function RehabCameraCanvas({
   sessionResetToken,
   onTelemetry,
   onKeyframeCaptured,
+  onRepCaptured,
   onStatusChange,
   onSourceModeChange,
+  onSourceReady,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Per-rep angle trace, used to compare the user's movement pattern against a recorded reference rep.
+  const repTraceRef = useRef<Array<{ t: number; a: number }>>([]);
+  const repStartRef = useRef<number>(0);
+  const repIndexRef = useRef<number>(0);
+  const prevPhaseRef = useRef<LiveTelemetry["phase"]>("idle");
+  const lastLandmarksRef = useRef<Point2D[] | null>(null);
+
   const [sourceMode, setSourceMode] = useState<VideoSourceMode>("camera");
+  // getUserMedia is never called on mount: the camera only opens when the user asks for it.
+  const [cameraOn, setCameraOn] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [frozen, setFrozen] = useState(false);
   const [localVideoName, setLocalVideoName] = useState<string | null>(null);
   const [presetMissing, setPresetMissing] = useState(false);
+  const [modelLabel, setModelLabel] = useState("");
   const [liveBadge, setLiveBadge] = useState<LiveTelemetry>(DEFAULT_TELEMETRY);
 
   const propsRef = useRef({
@@ -102,7 +139,10 @@ export function RehabCameraCanvas({
     injectFault,
     onTelemetry,
     onKeyframeCaptured,
+    onRepCaptured,
     onStatusChange,
+    onSourceReady,
+    cameraOn,
   });
   propsRef.current = {
     exercise,
@@ -116,7 +156,10 @@ export function RehabCameraCanvas({
     injectFault,
     onTelemetry,
     onKeyframeCaptured,
+    onRepCaptured,
     onStatusChange,
+    onSourceReady,
+    cameraOn,
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -158,6 +201,11 @@ export function RehabCameraCanvas({
     filtersRef.current.slr.reset();
     filtersRef.current.valgus.reset();
     capturedCountRef.current = 0;
+    repTraceRef.current = [];
+    repStartRef.current = 0;
+    repIndexRef.current = 0;
+    prevPhaseRef.current = "idle";
+    lastLandmarksRef.current = null;
     setLiveBadge(DEFAULT_TELEMETRY);
     propsRef.current.onTelemetry(DEFAULT_TELEMETRY);
   }, [sessionResetToken]);
@@ -185,39 +233,41 @@ export function RehabCameraCanvas({
         const vision = await import("@mediapipe/tasks-vision");
         const fileset = await vision.FilesetResolver.forVisionTasks("/vendor/wasm");
 
-        let landmarker;
-        try {
-          landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
-            baseOptions: {
-              modelAssetPath: "/vendor/pose_landmarker_lite.task",
-              delegate: "GPU",
-            },
-            runningMode: "VIDEO",
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.55,
-            minPosePresenceConfidence: 0.55,
-            minTrackingConfidence: 0.55,
-          });
-        } catch {
-          landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
-            baseOptions: {
-              modelAssetPath: "/vendor/pose_landmarker_lite.task",
-              delegate: "CPU",
-            },
-            runningMode: "VIDEO",
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.55,
-            minPosePresenceConfidence: 0.55,
-            minTrackingConfidence: 0.55,
-          });
+        // Prefer the full model (noticeably better joints than lite), fall back to lite, then to CPU.
+        const models = [
+          { path: "/vendor/pose_landmarker_full.task", name: "full" },
+          { path: "/vendor/pose_landmarker_lite.task", name: "lite" },
+        ];
+        let landmarker: Awaited<ReturnType<typeof vision.PoseLandmarker.createFromOptions>> | null = null;
+        let usedModel = "";
+        for (const m of models) {
+          for (const delegate of ["GPU", "CPU"] as const) {
+            try {
+              landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
+                baseOptions: { modelAssetPath: m.path, delegate },
+                runningMode: "VIDEO",
+                numPoses: 1,
+                minPoseDetectionConfidence: 0.5,
+                minPosePresenceConfidence: 0.5,
+                minTrackingConfidence: 0.5,
+              });
+              usedModel = `${m.name} / ${delegate}`;
+              break;
+            } catch {
+              landmarker = null;
+            }
+          }
+          if (landmarker) break;
         }
+        if (!landmarker) throw new Error("no pose model could be loaded");
+        setModelLabel(usedModel);
 
         if (cancelled) {
           landmarker.close();
           return;
         }
         landmarkerRef.current = landmarker;
-        reportStatus("Ready. Click Start Session.");
+        reportStatus("Pose model ready.");
       } catch (err) {
         if (!cancelled) {
           reportStatus(
@@ -262,14 +312,26 @@ export function RehabCameraCanvas({
       video.removeAttribute("src");
 
       if (sourceMode === "synthetic") {
+        propsRef.current.onSourceReady?.(true);
         reportStatus("Simulated 3D Pose active (offline pitch fallback).");
         return;
       }
 
       if (sourceMode === "camera") {
+        if (!cameraOn) {
+          propsRef.current.onSourceReady?.(false);
+          reportStatus("Camera is off. Press \"Enable camera\" when you are ready.");
+          return;
+        }
         try {
+          // Higher capture resolution directly improves landmark precision (lite model was 640x480).
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+            video: {
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              facingMode: "user",
+              frameRate: { ideal: 30, max: 30 },
+            },
             audio: false,
           });
           if (!active) {
@@ -280,8 +342,11 @@ export function RehabCameraCanvas({
           video.srcObject = stream;
           video.loop = false;
           await video.play();
+          propsRef.current.onSourceReady?.(true);
           reportStatus("Camera ready. Click Start Session.");
         } catch (err) {
+          propsRef.current.onSourceReady?.(false);
+          setCameraOn(false);
           if (active) {
             reportStatus(
               `Camera unavailable (${err instanceof Error ? err.message : "permission"}). Use Preset Video or Simulated Pose.`
@@ -299,12 +364,14 @@ export function RehabCameraCanvas({
         video.playsInline = true;
         try {
           await video.play();
+          propsRef.current.onSourceReady?.(true);
           reportStatus(
             localVideoName
               ? `Playing local video: ${localVideoName}`
               : `Playing preset video: ${EXERCISES[exercise].presetVideoPath}`
           );
         } catch {
+          propsRef.current.onSourceReady?.(false);
           if (active) {
             setPresetMissing(true);
             reportStatus(
@@ -320,7 +387,7 @@ export function RehabCameraCanvas({
       active = false;
       stopCameraStream();
     };
-  }, [sourceMode, exercise, localVideoName, stopCameraStream, reportStatus]);
+  }, [sourceMode, cameraOn, exercise, localVideoName, stopCameraStream, reportStatus]);
 
   useEffect(() => {
     return () => {
@@ -389,7 +456,8 @@ export function RehabCameraCanvas({
       kneeAngle: number,
       isFault: boolean,
       faults: FaultReason[],
-      ex: ExerciseId
+      ex: ExerciseId,
+      allLandmarks: Point2D[] | null
     ) => {
       const toPx = (p: Point2D) => ({
         x: (mirror ? 1 - p.x : p.x) * W,
@@ -402,12 +470,41 @@ export function RehabCameraCanvas({
       const ak = toPx(bio.joints2D.ankle);
       const strokeColor = isFault ? "#ef4444" : "#22c55e";
 
+      // Whole-body ghost: proves all 33 landmarks are being tracked, not just the measured joint.
+      // Line widths scale with the frame, so the overlay looks the same on a 640px or 1280px feed.
+      const k = W / 640;
+      if (allLandmarks && allLandmarks.length >= 33) {
+        ctx.save();
+        ctx.lineWidth = Math.max(3, 4 * k);
+        ctx.lineCap = "round";
+        ctx.strokeStyle = isFault ? "rgba(239,68,68,0.45)" : "rgba(255,255,255,0.6)";
+        ctx.beginPath();
+        for (const [a, b] of BODY_CONNECTIONS) {
+          const pa = allLandmarks[a];
+          const pb = allLandmarks[b];
+          if (!pa || !pb) continue;
+          if ((pa.visibility ?? 1) < 0.35 || (pb.visibility ?? 1) < 0.35) continue;
+          const va = toPx(pa);
+          const vb = toPx(pb);
+          ctx.moveTo(va.x, va.y);
+          ctx.lineTo(vb.x, vb.y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = isFault ? "rgba(239,68,68,0.65)" : "rgba(255,255,255,0.75)";
+        for (let i = 11; i < allLandmarks.length; i += 1) {
+          const p = allLandmarks[i];
+          if (!p || (p.visibility ?? 1) < 0.35) continue;
+          const v = toPx(p);
+          ctx.beginPath();
+          ctx.arc(v.x, v.y, Math.max(3, 4 * k), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       ctx.save();
-      ctx.lineWidth = 6;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      ctx.strokeStyle = strokeColor;
-      ctx.fillStyle = strokeColor;
       ctx.beginPath();
       if (ex === "slr") {
         ctx.moveTo(sh.x, sh.y);
@@ -419,26 +516,39 @@ export function RehabCameraCanvas({
         ctx.lineTo(kn.x, kn.y);
         ctx.lineTo(ak.x, ak.y);
       }
+      const chainW = Math.max(6, 9 * k);
+      ctx.strokeStyle = "rgba(0,0,0,0.45)";   // halo: keeps the line readable on light clothing
+      ctx.lineWidth = chainW + Math.max(4, 5 * k);
+      ctx.stroke();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = chainW;
       ctx.stroke();
 
+      ctx.fillStyle = strokeColor;
       const pts = ex === "slr" ? [sh, hp, kn, ak] : [hp, kn, ak];
       for (const pt of pts) {
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, Math.max(7, 9 * k), 0, Math.PI * 2);
         ctx.fill();
+        ctx.lineWidth = Math.max(2, 2 * k);
+        ctx.strokeStyle = "rgba(0,0,0,0.45)";
+        ctx.stroke();
       }
 
       const drawTag = (pt: { x: number; y: number }, text: string, bad: boolean) => {
-        ctx.font = "600 15px system-ui, sans-serif";
+        const fs = Math.max(15, 17 * k);
+        ctx.font = `700 ${fs}px system-ui, sans-serif`;
         const tw = ctx.measureText(text).width;
+        const padX = 8 * k;
+        const chipH = fs * 1.7;
         const bx = Math.min(W - tw - 20, Math.max(8, pt.x + 12));
-        const by = Math.min(H - 34, Math.max(10, pt.y - 14));
-        ctx.fillStyle = bad ? "rgba(220, 38, 38, 0.9)" : "rgba(29, 29, 31, 0.82)";
+        const by = Math.min(H - chipH - 6, Math.max(10, pt.y - chipH * 0.65));
+        ctx.fillStyle = bad ? "rgba(220, 38, 38, 0.92)" : "rgba(29, 29, 31, 0.86)";
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 14, 26, 6);
+        ctx.roundRect(bx, by, tw + padX * 2, chipH, 6 * k);
         ctx.fill();
         ctx.fillStyle = "#ffffff";
-        ctx.fillText(text, bx + 7, by + 18);
+        ctx.fillText(text, bx + padX, by + chipH * 0.72);
       };
 
       if (ex === "slr") {
@@ -470,6 +580,8 @@ export function RehabCameraCanvas({
           side: "L",
           kneeFlexionDeg: lagDeg,
           slrElevationDeg: slrDeg,
+          kneeFlexion2DDeg: lagDeg,
+          slrElevation2DDeg: slrDeg,
           valgusRatio: 0,
           confidence: 0.98,
           usedWorldLandmarks: true,
@@ -488,6 +600,8 @@ export function RehabCameraCanvas({
           side: "L",
           kneeFlexionDeg: flexDeg,
           slrElevationDeg: 0,
+          kneeFlexion2DDeg: flexDeg,
+          slrElevation2DDeg: 0,
           valgusRatio: valgus,
           confidence: 0.98,
           usedWorldLandmarks: true,
@@ -503,6 +617,8 @@ export function RehabCameraCanvas({
         side: "L",
         kneeFlexionDeg: flexDeg,
         slrElevationDeg: 0,
+        kneeFlexion2DDeg: flexDeg,
+        slrElevation2DDeg: 0,
         valgusRatio: 0,
         confidence: 0.98,
         usedWorldLandmarks: true,
@@ -526,6 +642,11 @@ export function RehabCameraCanvas({
         if (ctx) {
           let bio: BiomechanicsFrame | null = null;
           const mirror = p.sourceMode === "camera";
+
+          if (p.sourceMode === "camera" && !p.cameraOn) {
+            ctx.fillStyle = "#0b0b0c";
+            ctx.fillRect(0, 0, canvas.width || 640, canvas.height || 480);
+          }
 
           if (p.sourceMode === "synthetic") {
             const W = 640;
@@ -566,10 +687,13 @@ export function RehabCameraCanvas({
               try {
                 const res = landmarkerRef.current.detectForVideo(video, nowMs);
                 if (res.landmarks && res.landmarks.length > 0) {
+                  lastLandmarksRef.current = res.landmarks[0] as Point2D[];
+                  const aspect = video.videoHeight > 0 ? video.videoWidth / video.videoHeight : 4 / 3;
                   bio = extractBiomechanics(
                     res.landmarks[0],
                     res.worldLandmarks?.[0],
-                    p.preferredSide
+                    p.preferredSide,
+                    aspect
                   );
                 }
               } catch {
@@ -580,10 +704,18 @@ export function RehabCameraCanvas({
 
           if (bio) {
             const tSec = nowMs / 1000;
-            const rawPrimary = p.exercise === "slr" ? bio.slrElevationDeg : bio.kneeFlexionDeg;
-            const smoothKnee = filtersRef.current.knee.filter(bio.kneeFlexionDeg, tSec);
-            const smoothSlr = filtersRef.current.slr.filter(bio.slrElevationDeg, tSec);
+            // A limb flexing inside the image plane (side view) is measured exactly by 2D landmarks;
+            // world-landmark depth is estimated from a single camera and adds noise there. For front
+            // views the flexion happens towards the camera, so the 3D estimate is the only option.
+            const use2D = p.view === "side";
+            const flexRaw = use2D ? bio.kneeFlexion2DDeg : bio.kneeFlexionDeg;
+            const slrRaw = use2D ? bio.slrElevation2DDeg : bio.slrElevationDeg;
+            const rawPrimary = p.exercise === "slr" ? slrRaw : flexRaw;
+            const smoothKnee = filtersRef.current.knee.filter(flexRaw, tSec);
+            const smoothSlr = filtersRef.current.slr.filter(slrRaw, tSec);
             const smoothValgus = filtersRef.current.valgus.filter(bio.valgusRatio, tSec);
+            // Low-visibility frames still draw, but must never advance rep counters.
+            const confident = bio.confidence >= 0.45;
 
             const stepRes = fsmRef.current.step(
               {
@@ -592,7 +724,7 @@ export function RehabCameraCanvas({
                 valgusRatio: smoothValgus,
                 dtSec,
               },
-              p.isRecording
+              p.isRecording && confident
             );
 
             drawOverlay(
@@ -605,7 +737,8 @@ export function RehabCameraCanvas({
               smoothKnee,
               stepRes.isFault,
               stepRes.activeFaults,
-              p.exercise
+              p.exercise,
+              p.sourceMode === "synthetic" ? null : lastLandmarksRef.current
             );
 
             if (p.isRecording) {
@@ -617,7 +750,36 @@ export function RehabCameraCanvas({
               } else if (stepRes.repCompleted) {
                 voiceRef.current.speakCue("rep_done");
               }
+
+              // Trace the rep so it can be compared against the reference template on completion.
+              if (prevPhaseRef.current === "idle" && stepRes.phase !== "idle") {
+                repStartRef.current = nowMs;
+                repTraceRef.current = [];
+              }
+              repTraceRef.current.push({ t: nowMs, a: stepRes.primaryAngleDeg });
+              if (repTraceRef.current.length > 2400) {
+                repTraceRef.current.splice(0, repTraceRef.current.length - 2400);
+              }
+              if (stepRes.repCompleted) {
+                const start = repStartRef.current || repTraceRef.current[0]?.t || nowMs;
+                const samples = repTraceRef.current.filter((x) => x.t >= start);
+                if (samples.length >= 5) {
+                  const t0 = samples[0].t;
+                  const t1 = samples[samples.length - 1].t;
+                  const span = Math.max(1, t1 - t0);
+                  repIndexRef.current += 1;
+                  p.onRepCaptured?.({
+                    index: repIndexRef.current,
+                    durationSec: span / 1000,
+                    peak: Math.max(...samples.map((x) => x.a)),
+                    trace: samples.map((x) => ({ phase: (x.t - t0) / span, angle: x.a })),
+                  });
+                }
+                repStartRef.current = 0;
+                repTraceRef.current = [];
+              }
             }
+            prevPhaseRef.current = stepRes.phase;
 
             if (nowMs - uiThrottleRef.current > 65 || stepRes.repCompleted || stepRes.newFaultEvent) {
               uiThrottleRef.current = nowMs;
@@ -633,6 +795,9 @@ export function RehabCameraCanvas({
                 activeFaults: stepRes.activeFaults,
                 cueText: stepRes.cueText,
                 usedWorldLandmarks: bio.usedWorldLandmarks,
+                landmarkCount: lastLandmarksRef.current?.length ?? 0,
+                angleSource: use2D ? "2D" : "3D",
+                confidence: bio.confidence,
                 detectedSide: bio.side,
                 counters: {
                   ...fsmRef.current.counters,
@@ -681,6 +846,19 @@ export function RehabCameraCanvas({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {sourceMode === "camera" && (
+            <button
+              type="button"
+              onClick={() => setCameraOn((on) => !on)}
+              className={
+                cameraOn
+                  ? "kp-btn-ghost !py-1 !px-2.5 !text-[12px]"
+                  : "kp-btn !py-1 !px-2.5 !text-[12px]"
+              }
+            >
+              {cameraOn ? "Stop camera" : "Enable camera"}
+            </button>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -720,6 +898,23 @@ export function RehabCameraCanvas({
         <video ref={videoRef} playsInline muted className="hidden" />
         <canvas ref={canvasRef} className="w-full h-full object-contain block" />
 
+        {sourceMode === "camera" && !cameraOn && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/90 p-6 text-center text-white">
+            <p className="m-0 text-[15px] font-semibold">Camera is off</p>
+            <p className="m-0 max-w-sm text-[12px] leading-relaxed text-white/70">
+              The camera only turns on when you press the button. Video never leaves this browser — only
+              joint angles are processed.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCameraOn(true)}
+              className="rounded-[8px] bg-white px-4 py-2 text-[13px] font-semibold text-[#1d1d1f]"
+            >
+              Enable camera
+            </button>
+          </div>
+        )}
+
         {/* Alert Banner matching web/style.css .alert */}
         {liveBadge.isFault && (
           <div className="pointer-events-none absolute left-0 right-0 top-0 py-2.5 px-3 text-center text-white bg-[rgba(220,38,38,0.85)] font-semibold text-[14px]">
@@ -729,8 +924,15 @@ export function RehabCameraCanvas({
 
         {/* Subtle Bottom-Left 3D Engine Pill */}
         <div className="pointer-events-none absolute left-3 bottom-3 rounded-[6px] bg-black/65 px-2.5 py-1 text-[11px] text-white/90">
-          {liveBadge.usedWorldLandmarks ? "3D world_landmarks" : "2D"} · One-Euro · Side{" "}
-          {liveBadge.detectedSide} · Cap {capAngleDeg}°
+          {sourceMode === "synthetic"
+            ? "simulated pose · no landmarks"
+            : liveBadge.landmarkCount > 0
+              ? `${liveBadge.usedWorldLandmarks ? "3D world_landmarks" : "2D"} · ${liveBadge.landmarkCount} pts tracked`
+              : "no pose detected"}{" "}
+          {liveBadge.landmarkCount > 0
+            ? ` · ${liveBadge.angleSource} angle · One-Euro · Side ${liveBadge.detectedSide} · Cap ${capAngleDeg}°`
+            : " · One-Euro"}
+          {sourceMode === "camera" && modelLabel ? ` · ${modelLabel}` : ""}
         </div>
 
         {/* Preset Video Missing Helper */}

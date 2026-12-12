@@ -10,11 +10,13 @@ import {
 } from "./mockEngine";
 import {
   AgentAnalysisResponse,
+  ExerciseId,
   DashboardSnapshot,
   DecisionRecord,
   NextPlanResponse,
   NudgeDemoResponse,
   PatientProfile,
+  ReferenceTemplate,
   SessionHistoryItem,
   SessionReportPayload,
 } from "./types";
@@ -217,9 +219,9 @@ export async function submitSessionForAnalysis(
 export async function uploadMedicalRecordPdf(
   file: File,
   weekOverride?: number
-): Promise<{ profile: PatientProfile; source: "live" | "mock" }> {
+): Promise<{ profile: PatientProfile; source: "live" | "mock"; parser: string }> {
   if (getApiModePreference() === "mock") {
-    return { profile: runMockOnboarding(file.name, weekOverride), source: "mock" };
+    return { profile: runMockOnboarding(file.name, weekOverride), source: "mock", parser: "filename-mock" };
   }
 
   try {
@@ -238,9 +240,9 @@ export async function uploadMedicalRecordPdf(
     const state = loadLocalState();
     state.profile = profile;
     saveLocalState(state);
-    return { profile, source: "live" };
+    return { profile, source: "live", parser: (profile as PatientProfile & { parser?: string }).parser ?? "server" };
   } catch {
-    return { profile: runMockOnboarding(file.name, weekOverride), source: "mock" };
+    return { profile: runMockOnboarding(file.name, weekOverride), source: "mock", parser: "filename-mock" };
   }
 }
 
@@ -266,5 +268,42 @@ export async function triggerDemoNudge(
     );
   } catch {
     return runMockNudge(channel);
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Reference-rep templates: the recorded "standard" a live session is compared against.
+ * Stored server-side as normalised angle curves only (never video, never keypoints of the face).
+ * -------------------------------------------------------------------------------------------*/
+
+function isTemplate(raw: unknown): raw is ReferenceTemplate {
+  const t = raw as ReferenceTemplate;
+  return Boolean(t && Array.isArray(t.points) && t.points.length >= 5 && typeof t.duration_sec === "number");
+}
+
+export async function fetchReference(exercise: ExerciseId): Promise<ReferenceTemplate | null> {
+  if (getApiModePreference() === "mock") return null;
+  try {
+    const raw = await fetchJson<ReferenceTemplate>(`/api/reference?exercise=${encodeURIComponent(exercise)}`, undefined, 3000);
+    return isTemplate(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveReference(
+  template: Omit<ReferenceTemplate, "id" | "created_at" | "source">
+): Promise<{ ok: boolean; id?: number; error?: string }> {
+  try {
+    const res = await fetch("/api/reference", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(template),
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const data = (await res.json()) as { ok: boolean; id?: number };
+    return { ok: Boolean(data.ok), id: data.id };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "network error" };
   }
 }

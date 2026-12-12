@@ -28,7 +28,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseSpec> = {
     safetyNote: "Trigger Extension Lag alert & keyframe capture if knee bends > 15° while leg is elevated.",
     presetVideoPath: "/demo-videos/slr_demo.mp4",
     presetVideoLabel: "Preset: SLR (with extension lag demo)",
-    source: "Pending Member C public ACL guideline citation",
+    source: "van Melick et al., BJSM 2016 (ACL rehab update) - prototype thresholds, verify with clinician",
   },
   mini_squat: {
     id: "mini_squat",
@@ -44,7 +44,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseSpec> = {
     safetyNote: "Trigger Knee Valgus alert & keyframe capture if medial knee collapse exceeds 0.07 leg-length ratio.",
     presetVideoPath: "/demo-videos/mini_squat_valgus.mp4",
     presetVideoLabel: "Preset: Mini Squat (with knee valgus demo)",
-    source: "Pending Member C public ACL guideline citation",
+    source: "van Melick et al., BJSM 2016 (ACL rehab update) - prototype thresholds, verify with clinician",
   },
   seated_flexion: {
     id: "seated_flexion",
@@ -60,7 +60,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseSpec> = {
     safetyNote: "Trigger Over-Limit alert & keyframe capture immediately if knee flexion exceeds phase limit.",
     presetVideoPath: "/demo-videos/seated_flexion.mp4",
     presetVideoLabel: "Preset: Seated Flexion (ROM progression demo)",
-    source: "Pending Member C public ACL guideline citation",
+    source: "van Melick et al., BJSM 2016 (ACL rehab update) - prototype thresholds, verify with clinician",
   },
 };
 

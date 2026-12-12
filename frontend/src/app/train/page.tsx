@@ -2,22 +2,28 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AgentReviewCard } from "@/components/AgentReviewCard";
+import { ReferenceMatchCard } from "@/components/ReferenceMatchCard";
 import {
   LiveTelemetry,
   RehabCameraCanvas,
   VideoSourceMode,
 } from "@/components/RehabCameraCanvas";
-import { fetchDashboard, fetchNextPlan, submitSessionForAnalysis } from "@/lib/api";
+import { fetchDashboard, fetchNextPlan, fetchReference, saveReference, submitSessionForAnalysis } from "@/lib/api";
 import { EXERCISE_ORDER, EXERCISES, getPhaseForWeek } from "@/lib/exercises";
 import { loadLocalState } from "@/lib/mockEngine";
+import { matchRep, resample, sessionTemplateStats } from "@/lib/templateMatch";
 import {
   AgentAnalysisResponse,
   CameraView,
   ErrorKeyframe,
   ExerciseId,
   NextPlanResponse,
+  ReferenceTemplate,
+  RepCapture,
+  RepTracePoint,
   SessionHistoryItem,
   TargetSide,
+  TemplateMatch,
 } from "@/lib/types";
 
 export default function TrainPage() {
@@ -29,6 +35,7 @@ export default function TrainPage() {
   const [history, setHistory] = useState<SessionHistoryItem[]>([]);
 
   const [sourceMode, setSourceMode] = useState<VideoSourceMode>("camera");
+  const [sourceReady, setSourceReady] = useState(false);
   const [injectFault, setInjectFault] = useState(false);
   const [statusText, setStatusText] = useState("Loading model...");
 
@@ -42,6 +49,12 @@ export default function TrainPage() {
   const [followUpAnswer, setFollowUpAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [analysis, setAnalysis] = useState<AgentAnalysisResponse | null>(null);
+
+  // Reference standard: one recorded rep that later reps are compared against.
+  const [template, setTemplate] = useState<ReferenceTemplate | null>(null);
+  const [matches, setMatches] = useState<TemplateMatch[]>([]);
+  const [lastTrace, setLastTrace] = useState<RepTracePoint[] | null>(null);
+  const [refMode, setRefMode] = useState(false);
 
   const loadPlanAndHistory = useCallback(async (w: number) => {
     const [p, snap] = await Promise.all([fetchNextPlan("mock_user_01", w), fetchDashboard()]);
@@ -71,6 +84,78 @@ export default function TrainPage() {
     setView(EXERCISES[p.exercise].recommendedView);
   };
 
+  // Load the reference template for the selected exercise (null when none recorded yet).
+  useEffect(() => {
+    let alive = true;
+    fetchReference(exercise).then((t) => {
+      if (alive) setTemplate(t);
+    });
+    setMatches([]);
+    setLastTrace(null);
+    return () => {
+      alive = false;
+    };
+  }, [exercise]);
+
+  const handleRecordReference = () => {
+    setRefMode(true);
+    setAnalysis(null);
+    setShowVasForm(false);
+    setKeyframes([]);
+    setMatches([]);
+    setLastTrace(null);
+    setSessionResetToken((n) => n + 1);
+    setIsRecording(true);
+    setStatusText("Recording reference - perform one clean rep, then the standard is locked in.");
+  };
+
+  const handleCancelReference = () => {
+    setRefMode(false);
+    setIsRecording(false);
+    setStatusText("Reference recording cancelled.");
+  };
+
+  const handleRepCaptured = useCallback(
+    async (rep: RepCapture) => {
+      if (refMode) {
+        const payload = {
+          exercise,
+          view,
+          label: `Reference rep (${EXERCISES[exercise].shortName})`,
+          // Store a fixed-size curve: a long rep can produce >200 raw samples, which the API rejects.
+          points: resample(rep.trace, 60).map((angle, i) => [Number((i / 59).toFixed(4)), Number(angle.toFixed(2))] as [number, number]),
+          peak: Number(rep.peak.toFixed(2)),
+          duration_sec: Number(rep.durationSec.toFixed(2)),
+        };
+        setIsRecording(false);
+        setRefMode(false);
+        const res = await saveReference(payload);
+        if (res.ok) {
+          const saved = await fetchReference(exercise);
+          setTemplate(saved ?? { ...payload, source: "reference", created_at: Date.now() / 1000 });
+          setStatusText(
+            `Reference locked in (${rep.durationSec.toFixed(1)} s, peak ${Math.round(rep.peak)} deg). Start a session to compare.`
+          );
+        } else {
+          setStatusText(`Could not save reference: ${res.error ?? "unknown error"}`);
+        }
+        return;
+      }
+      // The rep that is already in progress when recording starts is truncated; scoring it would
+      // report a meaningless match (e.g. 21%). Ignore anything far shorter than the reference.
+      const minSec = template ? Math.max(0.35, template.duration_sec * 0.5) : 0;
+      if (template && rep.durationSec < minSec) {
+        setStatusText(`Ignored a partial rep (${rep.durationSec.toFixed(1)} s) - start the next one from standing.`);
+        return;
+      }
+      setLastTrace(rep.trace);
+      if (template) {
+        setMatches((prev) => [...prev, matchRep(rep, template)]);
+      }
+    },
+    [refMode, exercise, view, template]
+  );
+
   const handleExerciseChange = (nextEx: ExerciseId) => {
     setExercise(nextEx);
     setView(EXERCISES[nextEx].recommendedView);
@@ -88,6 +173,8 @@ export default function TrainPage() {
     setAnalysis(null);
     setShowVasForm(false);
     setKeyframes([]);
+    setMatches([]);
+    setLastTrace(null);
     setSessionResetToken((n) => n + 1);
     setIsRecording(true);
     setStatusText(`Tracking active — perform ${exSpec.name}.`);
@@ -112,6 +199,7 @@ export default function TrainPage() {
       const holds = c?.holdsSec ?? [];
       const avgHold = holds.length ? holds.reduce((a, b) => a + b, 0) / holds.length : 0;
 
+      const flow = sessionTemplateStats(matches);
       const res = await submitSessionForAnalysis({
         patient_id: "mock_user_01",
         exercise,
@@ -127,6 +215,10 @@ export default function TrainPage() {
         pain_score: painScore,
         error_keyframes: keyframes.map((k) => k.dataUrl),
         last_answer: plan?.question ? followUpAnswer.trim().slice(0, 200) : "",
+        template_score: flow?.score,
+        template_worst_phase_pct: flow?.worstPhasePct,
+        template_delta_deg: flow?.worstDeltaDeg,
+        template_reps: flow?.reps ?? 0,
       });
 
       setAnalysis(res);
@@ -159,8 +251,10 @@ export default function TrainPage() {
           sessionResetToken={sessionResetToken}
           onTelemetry={setTelemetry}
           onKeyframeCaptured={handleKeyframe}
+          onRepCaptured={handleRepCaptured}
           onStatusChange={setStatusText}
           onSourceModeChange={setSourceMode}
+          onSourceReady={setSourceReady}
         />
 
         {/* Exact 5-column .stats strip from web/index.html & web/style.css */}
@@ -208,6 +302,16 @@ export default function TrainPage() {
             <small className="text-[#86868b] text-[12px]">Over Cap</small>
           </div>
         </div>
+
+        <ReferenceMatchCard
+          template={template}
+          matches={matches}
+          lastTrace={lastTrace}
+          refMode={refMode}
+          referenceDisabled={sourceMode === "synthetic"}
+          onRecordReference={handleRecordReference}
+          onCancelReference={handleCancelReference}
+        />
 
         {/* Auto-captured error keyframes (shown when faults occur) */}
         {keyframes.length > 0 && (
@@ -347,7 +451,8 @@ export default function TrainPage() {
           <button
             type="button"
             onClick={handleStart}
-            disabled={isRecording}
+            disabled={isRecording || !sourceReady}
+            title={sourceReady ? undefined : "Enable the camera, load a video, or switch to Simulated Pose"}
             className="kp-btn flex-1"
           >
             Start Session
