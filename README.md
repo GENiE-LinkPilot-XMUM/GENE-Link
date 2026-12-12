@@ -8,7 +8,7 @@ AI agent for ACL rehabilitation adherence coaching. Runs a pose model in the bro
 
 - **Yeo Jin Hong** — Leader
 - **Chen XiangYu** — HACKER
-- **Yang ChengHui** -BACKEND
+- **Yang JiaHui** -BACKEND
 
 ## How it works
 
