@@ -25,36 +25,29 @@ export function RomTrendChart({ history }: Props) {
       label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) || `S${idx + 1}`,
       peakAngle: Math.round(item.max_flex),
       safeCap: cap,
-      pain: item.pain,
       exercise: item.exercise ? EXERCISES[item.exercise].shortName : "Rehab",
-      reps: `${item.reps}/${item.target}`,
-      action: item.action,
     };
   });
 
   if (data.length === 0) {
     return (
-      <div className="h-64 flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50 text-sm text-slate-500">
-        Complete your first rehab session to plot ROM progression.
+      <div className="h-60 flex items-center justify-center rounded-[10px] bg-[#f6f6f4] text-[13px] text-[#86868b]">
+        Complete a session in Rehab to plot ROM progression.
       </div>
     );
   }
 
   return (
-    <div className="h-64 w-full">
+    <div className="h-60 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 10, right: 16, left: -12, bottom: 4 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-          <XAxis dataKey="label" tick={{ fontSize: 12, fill: "#64748b" }} />
-          <YAxis
-            domain={[0, 100]}
-            unit="°"
-            tick={{ fontSize: 12, fill: "#64748b" }}
-          />
+        <LineChart data={data} margin={{ top: 8, right: 16, left: -14, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#e5e5e3" />
+          <XAxis dataKey="label" tick={{ fontSize: 12, fill: "#86868b" }} />
+          <YAxis domain={[0, 100]} unit="°" tick={{ fontSize: 12, fill: "#86868b" }} />
           <Tooltip
             contentStyle={{
-              borderRadius: "10px",
-              border: "1px solid #e2e8f0",
+              borderRadius: "8px",
+              border: "1px solid #ddd",
               fontSize: "12px",
             }}
             formatter={(value: number, name: string) => [
@@ -65,13 +58,13 @@ export function RomTrendChart({ history }: Props) {
           <Legend
             wrapperStyle={{ fontSize: "12px" }}
             formatter={(val) =>
-              val === "peakAngle" ? "Achieved Peak ROM (°)" : "Phase Safety Cap (°)"
+              val === "peakAngle" ? "Achieved Peak ROM (°)" : "Phase Cap (°)"
             }
           />
           <Line
             type="monotone"
             dataKey="safeCap"
-            stroke="#f59e0b"
+            stroke="#d97706"
             strokeWidth={2}
             strokeDasharray="6 4"
             dot={false}
@@ -79,9 +72,9 @@ export function RomTrendChart({ history }: Props) {
           <Line
             type="monotone"
             dataKey="peakAngle"
-            stroke="#0d9488"
-            strokeWidth={3}
-            dot={{ r: 4, fill: "#0d9488", strokeWidth: 2, stroke: "#fff" }}
+            stroke="#1d1d1f"
+            strokeWidth={2.5}
+            dot={{ r: 4, fill: "#16a34a", strokeWidth: 2, stroke: "#fff" }}
             activeDot={{ r: 6 }}
           />
         </LineChart>

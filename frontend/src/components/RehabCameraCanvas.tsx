@@ -1,17 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Camera,
-  Film,
-  Pause,
-  Play,
-  Sparkles,
-  Upload,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
 import { EXERCISES } from "@/lib/exercises";
 import { ExerciseFSM, FaultReason, SessionCounters } from "@/lib/exerciseFsm";
 import { OneEuroFilter } from "@/lib/oneEuroFilter";
@@ -44,9 +33,12 @@ interface Props {
   view: CameraView;
   preferredSide: TargetSide;
   isRecording: boolean;
+  injectFault: boolean;
   sessionResetToken: number;
   onTelemetry: (t: LiveTelemetry) => void;
   onKeyframeCaptured: (kf: ErrorKeyframe) => void;
+  onStatusChange?: (msg: string) => void;
+  onSourceModeChange?: (mode: VideoSourceMode) => void;
 }
 
 const DEFAULT_TELEMETRY: LiveTelemetry = {
@@ -59,7 +51,7 @@ const DEFAULT_TELEMETRY: LiveTelemetry = {
   phase: "idle",
   isFault: false,
   activeFaults: [],
-  cueText: "Position yourself in frame to begin",
+  cueText: "Stand in frame to begin",
   usedWorldLandmarks: true,
   detectedSide: "L",
   counters: {
@@ -80,25 +72,24 @@ export function RehabCameraCanvas({
   view,
   preferredSide,
   isRecording,
+  injectFault,
   sessionResetToken,
   onTelemetry,
   onKeyframeCaptured,
+  onStatusChange,
+  onSourceModeChange,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [sourceMode, setSourceMode] = useState<VideoSourceMode>("camera");
-  const [modelStatus, setModelStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [statusMessage, setStatusMessage] = useState("Loading offline MediaPipe Pose Landmarker...");
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [frozen, setFrozen] = useState(false);
-  const [injectFault, setInjectFault] = useState(false);
   const [localVideoName, setLocalVideoName] = useState<string | null>(null);
   const [presetMissing, setPresetMissing] = useState(false);
   const [liveBadge, setLiveBadge] = useState<LiveTelemetry>(DEFAULT_TELEMETRY);
 
-  // Refs synced with latest props/state for 60fps rAF loop
   const propsRef = useRef({
     exercise,
     capAngleDeg,
@@ -111,6 +102,7 @@ export function RehabCameraCanvas({
     injectFault,
     onTelemetry,
     onKeyframeCaptured,
+    onStatusChange,
   });
   propsRef.current = {
     exercise,
@@ -124,6 +116,7 @@ export function RehabCameraCanvas({
     injectFault,
     onTelemetry,
     onKeyframeCaptured,
+    onStatusChange,
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -143,7 +136,15 @@ export function RehabCameraCanvas({
   const syntheticClockRef = useRef(0);
   const uiThrottleRef = useRef(0);
 
-  // Keep FSM config synced
+  const reportStatus = useCallback((msg: string) => {
+    propsRef.current.onStatusChange?.(msg);
+  }, []);
+
+  const changeSourceMode = (mode: VideoSourceMode) => {
+    setSourceMode(mode);
+    onSourceModeChange?.(mode);
+  };
+
   useEffect(() => {
     fsmRef.current.updateConfig({ exercise, capAngleDeg, view });
     filtersRef.current.knee.reset();
@@ -151,7 +152,6 @@ export function RehabCameraCanvas({
     filtersRef.current.valgus.reset();
   }, [exercise, capAngleDeg, view]);
 
-  // Reset counters & keyframes on new session
   useEffect(() => {
     fsmRef.current.resetSession();
     filtersRef.current.knee.reset();
@@ -162,7 +162,6 @@ export function RehabCameraCanvas({
     propsRef.current.onTelemetry(DEFAULT_TELEMETRY);
   }, [sessionResetToken]);
 
-  // Voice cue on recording start/stop
   useEffect(() => {
     if (isRecording) {
       voiceRef.current.speakCue("session_start");
@@ -177,9 +176,10 @@ export function RehabCameraCanvas({
     voiceRef.current.setEnabled(next);
   };
 
-  // Load MediaPipe Pose Landmarker from offline /vendor assets
+  // Offline MediaPipe Pose Landmarker initialization (/vendor/wasm + /vendor/pose_landmarker_lite.task)
   useEffect(() => {
     let cancelled = false;
+    reportStatus("Loading offline MediaPipe 3D pose model...");
     async function initMediaPipe() {
       try {
         const vision = await import("@mediapipe/tasks-vision");
@@ -199,7 +199,6 @@ export function RehabCameraCanvas({
             minTrackingConfidence: 0.55,
           });
         } catch {
-          // Graceful CPU fallback when GPU WebGL delegate is unavailable
           landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {
             baseOptions: {
               modelAssetPath: "/vendor/pose_landmarker_lite.task",
@@ -218,13 +217,11 @@ export function RehabCameraCanvas({
           return;
         }
         landmarkerRef.current = landmarker;
-        setModelStatus("ready");
-        setStatusMessage("Offline MediaPipe 3D Pose Landmarker ready.");
+        reportStatus("Ready. Click Start Session.");
       } catch (err) {
         if (!cancelled) {
-          setModelStatus("error");
-          setStatusMessage(
-            `Vision init failed (${err instanceof Error ? err.message : "unknown"}). You can still use Simulated Pose Demo.`
+          reportStatus(
+            `Model init failed (${err instanceof Error ? err.message : "error"}). Switch to Simulated mode if needed.`
           );
         }
       }
@@ -237,12 +234,12 @@ export function RehabCameraCanvas({
         try {
           landmarkerRef.current.close();
         } catch {
-          // ignore cleanup error
+          // ignore
         }
         landmarkerRef.current = null;
       }
     };
-  }, []);
+  }, [reportStatus]);
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -251,7 +248,6 @@ export function RehabCameraCanvas({
     }
   }, []);
 
-  // Switch between Live Camera, Preset Video, and Synthetic Demo
   useEffect(() => {
     let active = true;
     const video = videoRef.current;
@@ -266,7 +262,7 @@ export function RehabCameraCanvas({
       video.removeAttribute("src");
 
       if (sourceMode === "synthetic") {
-        setStatusMessage("Simulated 3D Pose mode active (zero-risk pitch fallback).");
+        reportStatus("Simulated 3D Pose active (offline pitch fallback).");
         return;
       }
 
@@ -284,11 +280,11 @@ export function RehabCameraCanvas({
           video.srcObject = stream;
           video.loop = false;
           await video.play();
-          setStatusMessage("Live Camera active · 3D World Landmarks + One-Euro Filter");
+          reportStatus("Camera ready. Click Start Session.");
         } catch (err) {
           if (active) {
-            setStatusMessage(
-              `Camera unavailable (${err instanceof Error ? err.message : "permission denied"}). Switch to Preset Video or Simulated Pose.`
+            reportStatus(
+              `Camera unavailable (${err instanceof Error ? err.message : "permission"}). Use Preset Video or Simulated Pose.`
             );
           }
         }
@@ -303,16 +299,16 @@ export function RehabCameraCanvas({
         video.playsInline = true;
         try {
           await video.play();
-          setStatusMessage(
+          reportStatus(
             localVideoName
-              ? `Playing local test video: ${localVideoName}`
+              ? `Playing local video: ${localVideoName}`
               : `Playing preset video: ${EXERCISES[exercise].presetVideoPath}`
           );
         } catch {
           if (active) {
             setPresetMissing(true);
-            setStatusMessage(
-              `Preset file ${EXERCISES[exercise].presetVideoPath} not found yet. Load a local MP4 or use Simulated Pose.`
+            reportStatus(
+              `Preset file not found (${EXERCISES[exercise].presetVideoPath}). Load a local MP4 or switch to Simulated Pose.`
             );
           }
         }
@@ -324,70 +320,62 @@ export function RehabCameraCanvas({
       active = false;
       stopCameraStream();
     };
-  }, [sourceMode, exercise, localVideoName, stopCameraStream]);
+  }, [sourceMode, exercise, localVideoName, stopCameraStream, reportStatus]);
 
-  // Cleanup local object URL on unmount
   useEffect(() => {
     return () => {
-      if (localObjectUrlRef.current) {
-        URL.revokeObjectURL(localObjectUrlRef.current);
-      }
+      if (localObjectUrlRef.current) URL.revokeObjectURL(localObjectUrlRef.current);
     };
   }, []);
 
   const handleLoadLocalVideo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (localObjectUrlRef.current) {
-      URL.revokeObjectURL(localObjectUrlRef.current);
-    }
+    if (localObjectUrlRef.current) URL.revokeObjectURL(localObjectUrlRef.current);
     localObjectUrlRef.current = URL.createObjectURL(file);
     setLocalVideoName(file.name);
     setPresetMissing(false);
-    setSourceMode("preset");
+    changeSourceMode("preset");
   };
 
-  // Capture annotated 480x360 JPEG keyframe when knee_valgus / extension_lag / over_limit fires
-  const captureAnnotatedKeyframe = useCallback(
-    (reason: FaultReason, angleDeg: number) => {
-      if (capturedCountRef.current >= 2) return;
-      const canvas = canvasRef.current;
-      if (!canvas) return;
+  const captureAnnotatedKeyframe = useCallback((reason: FaultReason, angleDeg: number) => {
+    if (capturedCountRef.current >= 2) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
 
-      const out = document.createElement("canvas");
-      out.width = 480;
-      out.height = 360;
-      const g = out.getContext("2d");
-      if (!g) return;
+    const out = document.createElement("canvas");
+    out.width = 480;
+    out.height = 360;
+    const g = out.getContext("2d");
+    if (!g) return;
 
-      g.drawImage(canvas, 0, 0, 480, 360);
+    g.drawImage(canvas, 0, 0, 480, 360);
+    g.fillStyle = "rgba(220, 38, 38, 0.88)";
+    g.fillRect(0, 326, 480, 34);
+    g.fillStyle = "#ffffff";
+    g.font = "600 13px system-ui, sans-serif";
+    const label =
+      reason === "knee_valgus"
+        ? "KNEE VALGUS"
+        : reason === "extension_lag"
+          ? "EXTENSION LAG"
+          : "OVER LIMIT";
+    g.fillText(
+      `${label} · ${Math.round(angleDeg)}° · ${EXERCISES[propsRef.current.exercise].shortName}`,
+      12,
+      348
+    );
 
-      // Stamp fault diagnostic banner at bottom of keyframe
-      g.fillStyle = "rgba(190, 18, 60, 0.9)";
-      g.fillRect(0, 324, 480, 36);
-      g.fillStyle = "#ffffff";
-      g.font = "bold 14px system-ui, sans-serif";
-      const label =
-        reason === "knee_valgus"
-          ? "FAULT: KNEE VALGUS"
-          : reason === "extension_lag"
-            ? "FAULT: EXTENSION LAG"
-            : "FAULT: OVER PHASE CAP";
-      g.fillText(`${label} · ${Math.round(angleDeg)}° · ${EXERCISES[propsRef.current.exercise].shortName}`, 12, 347);
+    const dataUrl = out.toDataURL("image/jpeg", 0.72);
+    capturedCountRef.current += 1;
+    propsRef.current.onKeyframeCaptured({
+      dataUrl,
+      reason,
+      angleDeg: Math.round(angleDeg),
+      timestampMs: Date.now(),
+    });
+  }, []);
 
-      const dataUrl = out.toDataURL("image/jpeg", 0.72);
-      capturedCountRef.current += 1;
-      propsRef.current.onKeyframeCaptured({
-        dataUrl,
-        reason,
-        angleDeg: Math.round(angleDeg),
-        timestampMs: Date.now(),
-      });
-    },
-    []
-  );
-
-  // Main 60fps CV + Canvas render loop
   useEffect(() => {
     let rafId = 0;
 
@@ -412,15 +400,14 @@ export function RehabCameraCanvas({
       const hp = toPx(bio.joints2D.hip);
       const kn = toPx(bio.joints2D.knee);
       const ak = toPx(bio.joints2D.ankle);
+      const strokeColor = isFault ? "#ef4444" : "#22c55e";
 
-      const strokeColor = isFault ? "#ef4444" : "#10b981";
-
-      // Draw skeletal chain
       ctx.save();
       ctx.lineWidth = 6;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.strokeStyle = strokeColor;
+      ctx.fillStyle = strokeColor;
       ctx.beginPath();
       if (ex === "slr") {
         ctx.moveTo(sh.x, sh.y);
@@ -434,38 +421,31 @@ export function RehabCameraCanvas({
       }
       ctx.stroke();
 
-      // Draw joints
       const pts = ex === "slr" ? [sh, hp, kn, ak] : [hp, kn, ak];
       for (const pt of pts) {
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
-        ctx.fillStyle = strokeColor;
         ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
       }
 
-      // Draw crisp upright angle badge next to primary joint (never mirrored!)
-      const drawAngleTag = (pt: { x: number; y: number }, text: string, danger: boolean) => {
-        ctx.font = "bold 16px ui-monospace, SFMono-Regular, monospace";
-        const padX = 8;
+      const drawTag = (pt: { x: number; y: number }, text: string, bad: boolean) => {
+        ctx.font = "600 15px system-ui, sans-serif";
         const tw = ctx.measureText(text).width;
-        const bx = Math.min(W - tw - padX * 2 - 8, Math.max(8, pt.x + 14));
-        const by = Math.min(H - 36, Math.max(12, pt.y - 16));
-        ctx.fillStyle = danger ? "rgba(220, 38, 38, 0.92)" : "rgba(15, 23, 42, 0.86)";
+        const bx = Math.min(W - tw - 20, Math.max(8, pt.x + 12));
+        const by = Math.min(H - 34, Math.max(10, pt.y - 14));
+        ctx.fillStyle = bad ? "rgba(220, 38, 38, 0.9)" : "rgba(29, 29, 31, 0.82)";
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + padX * 2, 28, 7);
+        ctx.roundRect(bx, by, tw + 14, 26, 6);
         ctx.fill();
         ctx.fillStyle = "#ffffff";
-        ctx.fillText(text, bx + padX, by + 19);
+        ctx.fillText(text, bx + 7, by + 18);
       };
 
       if (ex === "slr") {
-        drawAngleTag(hp, `Lift ${Math.round(primaryAngle)}°`, faults.includes("over_limit"));
-        drawAngleTag(kn, `Lag ${Math.round(kneeAngle)}°`, faults.includes("extension_lag"));
+        drawTag(hp, `Lift ${Math.round(primaryAngle)}°`, faults.includes("over_limit"));
+        drawTag(kn, `Lag ${Math.round(kneeAngle)}°`, faults.includes("extension_lag"));
       } else {
-        drawAngleTag(kn, `${Math.round(primaryAngle)}°`, isFault);
+        drawTag(kn, `${Math.round(primaryAngle)}°`, isFault);
       }
 
       ctx.restore();
@@ -476,7 +456,6 @@ export function RehabCameraCanvas({
       ex: ExerciseId,
       faultOn: boolean
     ): BiomechanicsFrame => {
-      // Smooth sinusoidal cycle (~3.2s per rep)
       const wave = 0.5 - 0.5 * Math.cos((tSec * Math.PI * 2) / 3.2);
       if (ex === "slr") {
         const slrDeg = 4 + wave * 38;
@@ -497,7 +476,6 @@ export function RehabCameraCanvas({
           joints2D: { shoulder: sh, hip: hp, knee: kn, ankle: ak, oppositeHip: { x: 0.48, y: 0.75 } },
         };
       }
-
       if (ex === "mini_squat") {
         const flexDeg = 4 + wave * 38;
         const valgus = faultOn && wave > 0.4 ? 0.11 : 0.015;
@@ -516,16 +494,11 @@ export function RehabCameraCanvas({
           joints2D: { shoulder: { x: 0.44, y: 0.2 }, hip: hp, knee: kn, ankle: ak, oppositeHip: oppHip },
         };
       }
-
-      // seated_flexion
       const flexDeg = 10 + wave * (faultOn ? 52 : 34);
       const bendRad = (flexDeg * Math.PI) / 180;
       const hp = { x: 0.36, y: 0.56 };
       const kn = { x: 0.58, y: 0.56 };
-      const ak = {
-        x: kn.x + Math.cos(bendRad) * 0.22,
-        y: kn.y + Math.sin(bendRad) * 0.28,
-      };
+      const ak = { x: kn.x + Math.cos(bendRad) * 0.22, y: kn.y + Math.sin(bendRad) * 0.28 };
       return {
         side: "L",
         kneeFlexionDeg: flexDeg,
@@ -561,10 +534,9 @@ export function RehabCameraCanvas({
               canvas.width = W;
               canvas.height = H;
             }
-            // Clinical studio grid background
-            ctx.fillStyle = "#0f172a";
+            ctx.fillStyle = "#111113";
             ctx.fillRect(0, 0, W, H);
-            ctx.strokeStyle = "rgba(148, 163, 184, 0.12)";
+            ctx.strokeStyle = "rgba(255,255,255,0.06)";
             ctx.lineWidth = 1;
             for (let gx = 0; gx < W; gx += 40) {
               ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
@@ -572,7 +544,6 @@ export function RehabCameraCanvas({
             for (let gy = 0; gy < H; gy += 40) {
               ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
             }
-
             syntheticClockRef.current += dtSec;
             bio = generateSyntheticPose(syntheticClockRef.current, p.exercise, p.injectFault);
           } else if (video && video.readyState >= 2 && video.videoWidth > 0) {
@@ -582,8 +553,6 @@ export function RehabCameraCanvas({
               canvas.width = W;
               canvas.height = H;
             }
-
-            // Draw video frame (mirrored only for Live Camera)
             ctx.save();
             if (mirror) {
               ctx.translate(W, 0);
@@ -604,7 +573,7 @@ export function RehabCameraCanvas({
                   );
                 }
               } catch {
-                // Skip transient video timestamp error during loop wrap
+                // ignore loop timestamp jitter
               }
             }
           }
@@ -639,7 +608,6 @@ export function RehabCameraCanvas({
               p.exercise
             );
 
-            // Audio coaching & keyframe capture on faults / completed reps
             if (p.isRecording) {
               if (stepRes.newFaultEvent) {
                 voiceRef.current.speakCue(stepRes.newFaultEvent);
@@ -651,7 +619,6 @@ export function RehabCameraCanvas({
               }
             }
 
-            // Throttle React state updates to ~15 Hz while keeping canvas at 60fps
             if (nowMs - uiThrottleRef.current > 65 || stepRes.repCompleted || stepRes.newFaultEvent) {
               uiThrottleRef.current = nowMs;
               const telemetry: LiveTelemetry = {
@@ -687,49 +654,33 @@ export function RehabCameraCanvas({
   }, [captureAnnotatedKeyframe]);
 
   return (
-    <div className="space-y-3">
-      {/* Mode Switcher Bar (Pitch Anti-Failure Core) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setSourceMode("camera")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
-              sourceMode === "camera"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Camera className="h-3.5 w-3.5" />
-            Live Camera
-          </button>
-          <button
-            type="button"
-            onClick={() => setSourceMode("preset")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
-              sourceMode === "preset"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Film className="h-3.5 w-3.5" />
-            Preset Test Video
-          </button>
-          <button
-            type="button"
-            onClick={() => setSourceMode("synthetic")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors ${
-              sourceMode === "synthetic"
-                ? "bg-teal-600 text-white shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Simulated Pose
-          </button>
+    <div className="space-y-2.5">
+      {/* Compact Source & Utility Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-[8px] bg-white p-1 border border-[#ddd] text-[12px]">
+          {(
+            [
+              ["camera", "Live Camera"],
+              ["preset", "Preset Video"],
+              ["synthetic", "Simulated Pose"],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => changeSourceMode(mode)}
+              className={`px-2.5 py-1 rounded-[6px] font-medium transition-colors ${
+                sourceMode === mode
+                  ? "bg-[#1d1d1f] text-white"
+                  : "text-[#555] hover:text-[#1d1d1f]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -740,137 +691,85 @@ export function RehabCameraCanvas({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            className="kp-btn-ghost !py-1 !px-2.5 !text-[12px]"
           >
-            <Upload className="h-3.5 w-3.5" />
-            Load Local Video
+            Load MP4
           </button>
-
           <button
             type="button"
             onClick={() => setFrozen((f) => !f)}
-            title="Freeze canvas to compare 3D angle against a phone goniometer app (MAE QA)"
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
-              frozen
-                ? "border-amber-300 bg-amber-50 text-amber-800"
-                : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+            title="Freeze frame to compare 3D angle against phone goniometer (MAE)"
+            className={`kp-btn-ghost !py-1 !px-2.5 !text-[12px] ${
+              frozen ? "!border-[#d97706] !text-[#b45309] !bg-[#fffbeb]" : ""
             }`}
           >
-            {frozen ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
             {frozen ? "Resume" : "Freeze (MAE)"}
           </button>
-
           <button
             type="button"
             onClick={toggleVoice}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
-              voiceEnabled
-                ? "border-teal-200 bg-teal-50 text-teal-800"
-                : "border-slate-200 bg-slate-50 text-slate-500"
-            }`}
+            className="kp-btn-ghost !py-1 !px-2.5 !text-[12px]"
           >
-            {voiceEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            {voiceEnabled ? "Voice On" : "Muted"}
+            {voiceEnabled ? "Voice: On" : "Voice: Off"}
           </button>
         </div>
       </div>
 
-      {/* Synthetic Fault Injector (visible in Simulated Pose mode for live demos) */}
-      {sourceMode === "synthetic" && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2 text-xs text-teal-950">
-          <span>
-            <b>Pitch Backup Active:</b> Driving real One-Euro Filter + {EXERCISES[exercise].shortName} FSM without webcam.
-          </span>
-          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={injectFault}
-              onChange={(e) => setInjectFault(e.target.checked)}
-              className="rounded border-teal-400 text-rose-600 focus:ring-rose-500"
-            />
-            Inject Biomechanical Fault ({exercise === "slr" ? "Extension Lag" : exercise === "mini_squat" ? "Knee Valgus" : "Over Cap"})
-          </label>
-        </div>
-      )}
-
-      {/* Video + Canvas Viewport */}
-      <div className="relative overflow-hidden rounded-2xl bg-slate-950 aspect-[4/3] shadow-md border border-slate-800">
+      {/* Stage matching web/style.css .stage */}
+      <div className="relative bg-black rounded-[12px] overflow-hidden aspect-[4/3]">
         <video ref={videoRef} playsInline muted className="hidden" />
-        <canvas ref={canvasRef} className="w-full h-full object-contain" />
+        <canvas ref={canvasRef} className="w-full h-full object-contain block" />
 
-        {/* Top HUD overlay */}
-        <div className="pointer-events-none absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-lg bg-slate-900/80 backdrop-blur px-2.5 py-1 text-[11px] font-semibold text-white border border-white/10">
-              {liveBadge.usedWorldLandmarks ? "3D world_landmarks" : "2D fallback"} · One-Euro Filter
-            </span>
-            <span className="rounded-lg bg-slate-900/80 backdrop-blur px-2.5 py-1 text-[11px] font-medium text-teal-300 border border-white/10">
-              Side: {liveBadge.detectedSide === "L" ? "Left" : "Right"} · Cap {capAngleDeg}°
-            </span>
-          </div>
-          {isRecording && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600/90 px-3 py-1 text-xs font-bold text-white shadow">
-              <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-              TRACKING · {liveBadge.counters.reps}/{targetReps}
-            </span>
-          )}
-        </div>
-
-        {/* Fault Alert Banner */}
+        {/* Alert Banner matching web/style.css .alert */}
         {liveBadge.isFault && (
-          <div className="pointer-events-none absolute bottom-12 left-4 right-4 flex items-center justify-center">
-            <div className="inline-flex items-center gap-2 rounded-xl bg-rose-600/95 px-4 py-2 text-sm font-bold text-white shadow-lg">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>{liveBadge.cueText}</span>
-            </div>
+          <div className="pointer-events-none absolute left-0 right-0 top-0 py-2.5 px-3 text-center text-white bg-[rgba(220,38,38,0.85)] font-semibold text-[14px]">
+            {liveBadge.cueText}
           </div>
         )}
 
-        {/* Preset Missing Helper Overlay */}
+        {/* Subtle Bottom-Left 3D Engine Pill */}
+        <div className="pointer-events-none absolute left-3 bottom-3 rounded-[6px] bg-black/65 px-2.5 py-1 text-[11px] text-white/90">
+          {liveBadge.usedWorldLandmarks ? "3D world_landmarks" : "2D"} · One-Euro · Side{" "}
+          {liveBadge.detectedSide} · Cap {capAngleDeg}°
+        </div>
+
+        {/* Preset Video Missing Helper */}
         {presetMissing && sourceMode === "preset" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/85 p-6 text-center text-white">
-            <Film className="h-10 w-10 text-teal-400 mb-3" />
-            <h3 className="text-base font-bold">Preset Video Not Added Yet</h3>
-            <p className="mt-1 max-w-md text-xs text-slate-300 leading-relaxed">
-              Drop Member C&apos;s MP4 into <code className="text-teal-300">frontend/public{EXERCISES[exercise].presetVideoPath}</code>, load a local video file now, or switch to Simulated Pose for an instant zero-setup demo.
+          <div className="absolute inset-0 bg-black/85 text-white flex flex-col items-center justify-center p-6 text-center">
+            <p className="font-semibold text-[15px] m-0">Preset video not found yet</p>
+            <p className="text-[13px] text-white/75 mt-1.5 max-w-md">
+              Place Member C&apos;s clip at <code>frontend/public{EXERCISES[exercise].presetVideoPath}</code>,
+              load a local MP4 now, or switch to Simulated Pose.
             </p>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <div className="mt-4 flex gap-2">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-xl bg-white px-4 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-100"
+                className="px-3.5 py-2 rounded-[8px] bg-white text-[#1d1d1f] text-[13px] font-medium"
               >
                 Load Local MP4
               </button>
               <button
                 type="button"
-                onClick={() => setSourceMode("synthetic")}
-                className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500"
+                onClick={() => changeSourceMode("synthetic")}
+                className="px-3.5 py-2 rounded-[8px] border border-white/30 text-white text-[13px] font-medium"
               >
-                Switch to Simulated Pose
+                Use Simulated Pose
               </button>
             </div>
           </div>
         )}
-
-        {/* Bottom Status Strip */}
-        <div className="pointer-events-none absolute bottom-0 inset-x-0 bg-gradient-to-t from-slate-950/90 to-transparent px-4 py-2.5 flex items-center justify-between text-xs text-slate-200">
-          <span className="truncate">{statusMessage}</span>
-          <span className="font-mono text-[11px] text-slate-400 shrink-0 ml-2">
-            {modelStatus === "ready" ? "WASM Offline OK" : modelStatus === "loading" ? "Loading WASM..." : "Sim Only"}
-          </span>
-        </div>
       </div>
 
-      {/* MAE Goniometer Verification Strip (shown when frozen) */}
+      {/* MAE Frozen Comparison Readout */}
       {frozen && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
-          <div>
-            <b>MAE Goniometer Check (Frozen Frame):</b> Filtered 3D Angle ={" "}
-            <span className="font-mono font-bold text-base">{liveBadge.primaryAngleDeg.toFixed(1)}°</span>{" "}
-            (Raw 3D = <span className="font-mono">{liveBadge.rawPrimaryAngleDeg.toFixed(1)}°</span>)
-          </div>
-          <span className="text-amber-800">Compare with smartphone goniometer app to compute MAE.</span>
+        <div className="kp-card p-3 border-l-4 border-[#d97706] text-[13px] flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <b>Frozen for Goniometer MAE Check:</b> Filtered 3D ={" "}
+            <b>{liveBadge.primaryAngleDeg.toFixed(1)}°</b> · Raw 3D ={" "}
+            {liveBadge.rawPrimaryAngleDeg.toFixed(1)}°
+          </span>
+          <span className="text-[#86868b]">Compare against smartphone goniometer reading</span>
         </div>
       )}
     </div>
