@@ -1,0 +1,423 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AgentReviewCard } from "@/components/AgentReviewCard";
+import {
+  LiveTelemetry,
+  RehabCameraCanvas,
+  VideoSourceMode,
+} from "@/components/RehabCameraCanvas";
+import { fetchDashboard, fetchNextPlan, submitSessionForAnalysis } from "@/lib/api";
+import { EXERCISE_ORDER, EXERCISES, getPhaseForWeek } from "@/lib/exercises";
+import { loadLocalState } from "@/lib/mockEngine";
+import {
+  AgentAnalysisResponse,
+  CameraView,
+  ErrorKeyframe,
+  ExerciseId,
+  NextPlanResponse,
+  SessionHistoryItem,
+  TargetSide,
+} from "@/lib/types";
+
+export default function TrainPage() {
+  const [week, setWeek] = useState(4);
+  const [exercise, setExercise] = useState<ExerciseId>("mini_squat");
+  const [view, setView] = useState<CameraView>("front");
+  const [preferredSide, setPreferredSide] = useState<TargetSide>("auto");
+  const [plan, setPlan] = useState<NextPlanResponse | null>(null);
+  const [history, setHistory] = useState<SessionHistoryItem[]>([]);
+
+  const [sourceMode, setSourceMode] = useState<VideoSourceMode>("camera");
+  const [injectFault, setInjectFault] = useState(false);
+  const [statusText, setStatusText] = useState("Loading model...");
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [sessionResetToken, setSessionResetToken] = useState(0);
+  const [telemetry, setTelemetry] = useState<LiveTelemetry | null>(null);
+  const [keyframes, setKeyframes] = useState<ErrorKeyframe[]>([]);
+
+  const [showVasForm, setShowVasForm] = useState(false);
+  const [painScore, setPainScore] = useState(0);
+  const [followUpAnswer, setFollowUpAnswer] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [analysis, setAnalysis] = useState<AgentAnalysisResponse | null>(null);
+
+  const loadPlanAndHistory = useCallback(async (w: number) => {
+    const [p, snap] = await Promise.all([fetchNextPlan("mock_user_01", w), fetchDashboard()]);
+    setPlan(p);
+    setExercise(p.exercise);
+    setView(EXERCISES[p.exercise].recommendedView);
+    setHistory([...snap.history].reverse().slice(0, 8));
+  }, []);
+
+  useEffect(() => {
+    const local = loadLocalState();
+    setWeek(local.profile.post_op_week);
+    setPreferredSide(local.profile.surgical_side);
+    loadPlanAndHistory(local.profile.post_op_week);
+
+    const onModeChange = () => loadPlanAndHistory(loadLocalState().profile.post_op_week);
+    window.addEventListener("kinepilot-mode-change", onModeChange);
+    return () => window.removeEventListener("kinepilot-mode-change", onModeChange);
+  }, [loadPlanAndHistory]);
+
+  const handleWeekChange = async (nextW: number) => {
+    const clamped = Math.max(0, Math.min(52, nextW));
+    setWeek(clamped);
+    const p = await fetchNextPlan("mock_user_01", clamped);
+    setPlan(p);
+    setExercise(p.exercise);
+    setView(EXERCISES[p.exercise].recommendedView);
+  };
+
+  const handleExerciseChange = (nextEx: ExerciseId) => {
+    setExercise(nextEx);
+    setView(EXERCISES[nextEx].recommendedView);
+  };
+
+  const phase = getPhaseForWeek(week);
+  const activeCap =
+    exercise === "slr"
+      ? Math.min(plan?.max_flexion_deg ?? phase.max_slr_deg, phase.max_slr_deg)
+      : Math.min(plan?.max_flexion_deg ?? phase.max_flexion_deg, phase.max_flexion_deg);
+  const targetReps = Math.max(4, plan?.target_reps ?? phase.default_reps);
+  const exSpec = EXERCISES[exercise];
+
+  const handleStart = () => {
+    setAnalysis(null);
+    setShowVasForm(false);
+    setKeyframes([]);
+    setSessionResetToken((n) => n + 1);
+    setIsRecording(true);
+    setStatusText(`Tracking active — perform ${exSpec.name}.`);
+  };
+
+  const handleFinish = () => {
+    setIsRecording(false);
+    setShowVasForm(true);
+    const count = telemetry?.counters.reps ?? 0;
+    setStatusText(`Completed ${count} reps. Rate your pain (VAS 0–10) and submit.`);
+  };
+
+  const handleKeyframe = useCallback((kf: ErrorKeyframe) => {
+    setKeyframes((prev) => (prev.length >= 2 ? prev : [...prev, kf]));
+  }, []);
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
+    setStatusText("Agent analyzing session...");
+    try {
+      const c = telemetry?.counters;
+      const holds = c?.holdsSec ?? [];
+      const avgHold = holds.length ? holds.reduce((a, b) => a + b, 0) / holds.length : 0;
+
+      const res = await submitSessionForAnalysis({
+        patient_id: "mock_user_01",
+        exercise,
+        week,
+        target_reps: targetReps,
+        completed_reps: c?.reps ?? 0,
+        max_flexion_deg: Math.round(c?.maxPrimaryAngle ?? 0),
+        cap_flexion_deg: activeCap,
+        over_limit_events: c?.overLimitEvents ?? 0,
+        knee_valgus_events: c?.valgusEvents ?? 0,
+        extension_lag_events: c?.extensionLagEvents ?? 0,
+        avg_hold_sec: Number(avgHold.toFixed(1)),
+        pain_score: painScore,
+        error_keyframes: keyframes.map((k) => k.dataUrl),
+        last_answer: plan?.question ? followUpAnswer.trim().slice(0, 200) : "",
+      });
+
+      setAnalysis(res);
+      setShowVasForm(false);
+      setFollowUpAnswer("");
+      await loadPlanAndHistory(week);
+      setStatusText("Submitted.");
+    } catch (err) {
+      setStatusText(`Submission failed: ${err instanceof Error ? err.message : "unknown"}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const counters = telemetry?.counters;
+
+  return (
+    /* Exact two-column grid from web/style.css: minmax(0, 1fr) 320px */
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+      {/* Left .cam section */}
+      <section className="space-y-3">
+        <RehabCameraCanvas
+          exercise={exercise}
+          capAngleDeg={activeCap}
+          targetReps={targetReps}
+          view={view}
+          preferredSide={preferredSide}
+          isRecording={isRecording}
+          injectFault={injectFault}
+          sessionResetToken={sessionResetToken}
+          onTelemetry={setTelemetry}
+          onKeyframeCaptured={handleKeyframe}
+          onStatusChange={setStatusText}
+          onSourceModeChange={setSourceMode}
+        />
+
+        {/* Exact 5-column .stats strip from web/index.html & web/style.css */}
+        <div className="grid grid-cols-5 gap-2">
+          <div className="kp-card p-2 text-center">
+            <b className="block text-[24px] leading-tight">
+              {telemetry ? Math.round(telemetry.primaryAngleDeg) : "--"}
+            </b>
+            <small className="text-[#86868b] text-[12px]">{exSpec.primaryMetricLabel} °</small>
+          </div>
+          <div className="kp-card p-2 text-center">
+            <b className="block text-[24px] leading-tight">{counters?.reps ?? 0}</b>
+            <small className="text-[#86868b] text-[12px]">Reps / {targetReps}</small>
+          </div>
+          <div className="kp-card p-2 text-center">
+            <b className="block text-[24px] leading-tight">
+              {Math.round(counters?.maxPrimaryAngle ?? 0)}
+            </b>
+            <small className="text-[#86868b] text-[12px]">Peak °</small>
+          </div>
+          <div className="kp-card p-2 text-center">
+            <b
+              className={`block text-[24px] leading-tight ${
+                (exercise === "slr" ? counters?.extensionLagEvents : counters?.valgusEvents)
+                  ? "text-[#dc2626]"
+                  : ""
+              }`}
+            >
+              {exercise === "slr"
+                ? (counters?.extensionLagEvents ?? 0)
+                : (counters?.valgusEvents ?? 0)}
+            </b>
+            <small className="text-[#86868b] text-[12px]">
+              {exercise === "slr" ? "Ext Lag" : "Valgus"}
+            </small>
+          </div>
+          <div className="kp-card p-2 text-center">
+            <b
+              className={`block text-[24px] leading-tight ${
+                (counters?.overLimitEvents ?? 0) > 0 ? "text-[#dc2626]" : ""
+              }`}
+            >
+              {counters?.overLimitEvents ?? 0}
+            </b>
+            <small className="text-[#86868b] text-[12px]">Over Cap</small>
+          </div>
+        </div>
+
+        {/* Auto-captured error keyframes (shown when faults occur) */}
+        {keyframes.length > 0 && (
+          <div className="kp-card p-3 space-y-2 border-l-4 border-l-[#dc2626]">
+            <div className="flex items-center justify-between text-[13px]">
+              <b>Captured Error Keyframes ({keyframes.length}/2)</b>
+              <span className="text-[12px] text-[#86868b]">Attached for multimodal agent review</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {keyframes.map((kf, idx) => (
+                <div key={idx} className="rounded-[8px] overflow-hidden bg-black">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={kf.dataUrl} alt={kf.reason} className="w-full aspect-[4/3] object-cover block" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Right aside (320px) matching web/index.html control order */}
+      <aside className="space-y-3">
+        <label className="block">
+          <span className="text-[14px]">Post-Op Week</span>
+          <input
+            type="number"
+            min={0}
+            max={52}
+            disabled={isRecording}
+            value={week}
+            onChange={(e) => handleWeekChange(Number(e.target.value) || 0)}
+            className="kp-input"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-[14px]">Exercise</span>
+          <select
+            value={exercise}
+            disabled={isRecording}
+            onChange={(e) => handleExerciseChange(e.target.value as ExerciseId)}
+            className="kp-input"
+          >
+            {EXERCISE_ORDER.map((id) => {
+              const spec = EXERCISES[id];
+              const locked = week < spec.minWeek;
+              return (
+                <option key={id} value={id} disabled={locked}>
+                  {spec.name}
+                  {locked ? ` (Week ${spec.minWeek}+)` : ""}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+
+        <label className="block">
+          <span className="text-[14px]">Camera View</span>
+          <select
+            value={view}
+            disabled={isRecording}
+            onChange={(e) => setView(e.target.value as CameraView)}
+            className="kp-input"
+          >
+            <option value="side">Side (ROM / SLR)</option>
+            <option value="front">Front (Valgus + Flexion)</option>
+          </select>
+        </label>
+
+        {/* Collapsible <details> panel matching web/index.html */}
+        <details className="text-[13px] text-[#555]">
+          <summary className="cursor-pointer select-none font-medium text-[#1d1d1f]">
+            Sensor &amp; Demo Options
+          </summary>
+          <div className="mt-2 space-y-2.5 pl-1">
+            <label className="block">
+              <span>Surgical Leg</span>
+              <select
+                value={preferredSide}
+                disabled={isRecording}
+                onChange={(e) => setPreferredSide(e.target.value as TargetSide)}
+                className="kp-input !text-[13px]"
+              >
+                <option value="auto">Auto-detect clearer leg</option>
+                <option value="L">Left Leg</option>
+                <option value="R">Right Leg</option>
+              </select>
+            </label>
+
+            <label className="flex items-center gap-2 cursor-pointer text-[#1d1d1f]">
+              <input
+                type="checkbox"
+                checked={injectFault}
+                disabled={sourceMode !== "synthetic"}
+                onChange={(e) => setInjectFault(e.target.checked)}
+              />
+              <span>
+                Inject fault in Simulated Pose{" "}
+                <span className="text-[#86868b]">
+                  ({exercise === "slr" ? "Extension Lag" : exercise === "mini_squat" ? "Valgus" : "Over Cap"})
+                </span>
+              </span>
+            </label>
+            <p className="text-[12px] text-[#86868b] m-0">{exSpec.safetyNote}</p>
+          </div>
+        </details>
+
+        {/* .plan text */}
+        <p className="text-[#555] text-[14px] m-0">
+          {plan?.source === "agent" ? "Agent Plan" : "Phase Default"}: <b>{exSpec.shortName}</b> ·
+          Cap {activeCap}° · {targetReps} reps
+          {plan?.action === "pause"
+            ? ". ⚠ Last session triggered safety pause: rest and consult clinician (conservative demo plan shown)."
+            : ""}
+        </p>
+
+        {/* #ask follow-up prompt */}
+        {plan?.question && (
+          <div className="text-[14px] space-y-1">
+            <div>
+              <b>Agent Follow-up: </b>
+              <span>{plan.question}</span>
+            </div>
+            <input
+              type="text"
+              maxLength={200}
+              value={followUpAnswer}
+              onChange={(e) => setFollowUpAnswer(e.target.value)}
+              placeholder="Brief answer (optional)"
+              className="kp-input !text-[13px]"
+            />
+          </div>
+        )}
+
+        {/* .row primary buttons matching web/index.html */}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handleStart}
+            disabled={isRecording}
+            className="kp-btn flex-1"
+          >
+            Start Session
+          </button>
+          <button
+            type="button"
+            onClick={handleFinish}
+            disabled={!isRecording}
+            className="kp-btn flex-1"
+          >
+            Finish &amp; Submit
+          </button>
+        </div>
+
+        {/* .status line */}
+        <p className="text-[#86868b] text-[13px] m-0">{statusText}</p>
+
+        {/* #vas pain slider */}
+        {showVasForm && (
+          <div className="kp-card p-3 space-y-2.5 border border-[#ddd]">
+            <label className="block text-[14px]">
+              Pain Self-Report (VAS 0–10):{" "}
+              <b className={painScore >= 6 ? "text-[#dc2626]" : ""}>{painScore}</b>
+              <div className="flex items-center gap-2 mt-1">
+                <input
+                  type="range"
+                  min={0}
+                  max={10}
+                  value={painScore}
+                  onChange={(e) => setPainScore(Number(e.target.value))}
+                  className="w-[75%] accent-[#1d1d1f]"
+                />
+                <span className="text-[11px] text-[#86868b]">{painScore >= 6 ? "Pause ≥6" : "0–10"}</span>
+              </div>
+            </label>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="kp-btn w-full"
+            >
+              {submitting ? "Submitting..." : "Submit to Agent"}
+            </button>
+          </div>
+        )}
+
+        {/* #result card */}
+        {analysis && <AgentReviewCard analysis={analysis} compact />}
+
+        {/* Recent History matching web/index.html h3 + ul#history */}
+        <div className="pt-2">
+          <h3 className="text-[14px] font-semibold mt-2 mb-1.5">Recent Sessions</h3>
+          <ul className="pl-[18px] m-0 text-[13px] text-[#555] space-y-1 list-disc">
+            {history.length === 0 ? (
+              <li>None yet</li>
+            ) : (
+              history.map((r, idx) => (
+                <li key={`${r.ts}-${idx}`}>
+                  {new Date(r.ts * 1000).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                  })}{" "}
+                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · VAS {r.pain} →{" "}
+                  <b>{r.action}</b>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+      </aside>
+    </div>
+  );
+}
