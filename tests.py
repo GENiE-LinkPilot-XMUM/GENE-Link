@@ -156,5 +156,7 @@ assert server.today_status("noprof", week=4)["plan"]["max_flexion_deg"] == 45
 assert server.today_status("noprof")["plan"]["max_flexion_deg"] == 30
 assert c.get("/api/schedule/today", params={"patient_id": "noprof", "week": 99}).status_code == 200
 assert server.patient_week("noprof", 99) == 52 and server.patient_week("mock_user_01", 0) == 4  # server profile wins
+assert err(error_keyframes=["data:image/jpeg;base64," + "A" * 400_001]) == 422 and err(error_keyframes=["x"] * 6) == 422
+assert post(error_keyframes=["data:image/jpeg;base64,AAAA"])["next_session_action"]
 assert "x2" in str(server.at_risk()) and "{" not in str([f for p in server.at_risk() for f in p["flags"]])
 print("TRIAGE+SEED OK")

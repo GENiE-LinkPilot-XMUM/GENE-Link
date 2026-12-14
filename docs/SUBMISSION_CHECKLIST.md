@@ -24,7 +24,9 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 6. Submit again with pain 8. Expect PAUSE, 0 reps, fish turns red. Dashboard card then says Rest day.
 7. Excuses on a non-paused patient: "No time" gives a mini session; "It hurts" always gives rest.
 8. Nudge: with `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` set, message arrives on the phone.
-9. MCP in Claude Desktop or Claude Code: ask "Which patients need attention and why?" (uses `at_risk_patients`), then "Why was Alex paused?" (uses `recent_decisions`).
+9. Clinician page (`/clinician`) after `python seed_demo.py`: Mei and Sam flagged, Alex not; "Show agent decisions" lists the guardrail log.
+9b. No camera? Rehab page: **Simulated Pose** + "Inject fault" runs the whole flow.
+9c. MCP in Claude Desktop or Claude Code: ask "Which patients need attention and why?" (uses `at_risk_patients`), then "Why was Alex paused?" (uses `recent_decisions`).
 10. Backup: if the camera fails, use Load Local Video with the demo videos.
 11. Turn off Wi-Fi and repeat steps 3-6: everything except Gemini and Telegram must still work.
 

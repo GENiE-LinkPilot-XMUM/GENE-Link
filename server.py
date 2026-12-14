@@ -17,6 +17,7 @@ import time
 import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
+from typing import Annotated
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -82,7 +83,7 @@ class Report(BaseModel):
     extension_lag_events: int = Field(0, ge=0, le=1000)
     avg_hold_sec: float = Field(ge=0, le=600)
     pain_score: int = Field(ge=0, le=10)
-    error_keyframes: list[str] = Field([], max_length=5)
+    error_keyframes: list[Annotated[str, Field(max_length=400_000)]] = Field([], max_length=5)  # JPEG data URLs
     last_answer: str = Field("", max_length=200)  # patient's answer to the agent's previous follow-up question
 
     @field_validator("exercise")
