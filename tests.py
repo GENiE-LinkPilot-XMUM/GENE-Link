@@ -89,4 +89,15 @@ assert m.phase_limits(4)["max_slr_deg"] == 45 and "seated_flexion" not in m.list
 d = m.analyze_session("mcp", "slr", 4, 10, 10, 40, pain_score=7, over_limit_events=0)
 assert d["next_session_action"] == "pause" and d["updated_target_reps"] == 0
 assert m.onboard_from_pdf(str(pdf), "mcp")["post_op_week"] == 4 and m.patient_history("mcp")["streak_days"] == 1
+assert m.recent_decisions("nobody") == {"patient_id": "nobody", "decisions": []}
+# send failure: no crash, no token in the error text
+os.environ.update(TELEGRAM_BOT_TOKEN="SECRET123", TELEGRAM_CHAT_ID="1")
+def boom(*a, **k): raise OSError("https://api.telegram.org/botSECRET123/sendMessage unreachable")
+server.urllib.request.urlopen = boom
+try:
+    m.send_reminder("ob"); raise AssertionError("should fail")
+except RuntimeError as e:
+    assert "SECRET123" not in str(e) and "OSError" in str(e)
+r = c.post("/api/nudge/demo", json={"patient_id": "ob"}); assert r.status_code == 502 and "SECRET123" not in r.text
+for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"): os.environ.pop(k)
 print("V2 OK")

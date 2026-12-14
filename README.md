@@ -47,8 +47,16 @@ Otherwise it returns a preview (`channel: "mock_preview"`).
 
 ```
 pip install mcp pypdf
-claude mcp add kinepilot -- python /abs/path/to/mcp_server.py
+python test_mcp.py          # end-to-end over stdio: every tool + bad input, temp DB, no network
 ```
+
+Claude Code picks it up from `.mcp.json` when opened in this folder. Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/mcp_server.py"] } } }
+```
+
+Set `KINEPILOT_DB` to choose the SQLite file (default `kinepilot.db` next to `server.py`, shared with the web app).
 
 ### Pixel pet
 

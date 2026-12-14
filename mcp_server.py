@@ -4,8 +4,10 @@ Run (stdio): python mcp_server.py
 Claude Code: claude mcp add kinepilot -- python <abs path>/mcp_server.py
 """
 from pathlib import Path
+from typing import Annotated, Literal
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import Field
 
 import server
 
@@ -26,10 +28,17 @@ def list_exercises(week: int | None = None) -> dict:
 
 
 @mcp.tool()
-def analyze_session(patient_id: str, exercise: str, week: int, target_reps: int, completed_reps: int,
-                    max_flexion_deg: float, pain_score: int, over_limit_events: int = 0,
-                    knee_valgus_events: int = 0, extension_lag_events: int = 0, avg_hold_sec: float = 0,
-                    last_answer: str = "") -> dict:
+def analyze_session(patient_id: str, exercise: Literal["slr", "mini_squat", "seated_flexion"],
+                    week: Annotated[int, Field(ge=0, le=52, description="post-op week")],
+                    target_reps: Annotated[int, Field(ge=1, le=server.MAX_REPS)],
+                    completed_reps: Annotated[int, Field(ge=0, le=100)],
+                    max_flexion_deg: Annotated[float, Field(ge=0, le=180, description="peak knee flexion seen")],
+                    pain_score: Annotated[int, Field(ge=0, le=10, description="patient-reported pain 0-10")],
+                    over_limit_events: Annotated[int, Field(ge=0)] = 0,
+                    knee_valgus_events: Annotated[int, Field(ge=0)] = 0,
+                    extension_lag_events: Annotated[int, Field(ge=0)] = 0,
+                    avg_hold_sec: Annotated[float, Field(ge=0, le=600)] = 0,
+                    last_answer: Annotated[str, Field(max_length=200)] = "") -> dict:
     """Run the planning agent on one session report and save it. Returns the guarded next-session plan.
     pain_score >= 6 or over_limit_events >= 3 always forces a pause."""
     r = server.Report(patient_id=patient_id, exercise=exercise, week=week, target_reps=target_reps,
@@ -54,9 +63,11 @@ def patient_history(patient_id: str, n: int = 10) -> dict:
 
 
 @mcp.tool()
-def recent_decisions(patient_id: str) -> list:
-    """Audit log of the last 10 agent decisions: rule baseline, LLM proposal, guarded final plan, tool log."""
-    return server.decisions(patient_id)
+def recent_decisions(patient_id: str) -> dict:
+    """Audit log of the last 10 agent decisions (newest first): rule baseline, LLM proposal, guarded final plan,
+    tool log. Shows exactly where guardrails vetoed or clamped the LLM."""
+    # dict, not a bare list: an empty list reaches MCP clients as an empty, unreadable result
+    return {"patient_id": patient_id, "decisions": server.decisions(patient_id)}
 
 
 @mcp.tool()
@@ -73,11 +84,12 @@ def onboard_from_pdf(pdf_path: str, patient_id: str = "mock_user_01", week_hint:
 
 
 @mcp.tool()
-def send_reminder(patient_id: str, channel: str = "telegram") -> dict:
+def send_reminder(patient_id: str, channel: Literal["telegram", "email"] = "telegram") -> dict:
     """Send the streak reminder via telegram or email (preview only if that channel is not configured)."""
-    if channel not in ("telegram", "email"):
-        raise ValueError("channel must be telegram or email")
-    return server.send_nudge(patient_id, channel)
+    try:
+        return server.send_nudge(patient_id, channel)
+    except Exception as e:  # exception text could carry the bot URL/token: report the type only
+        raise RuntimeError(f"{channel} send failed: {type(e).__name__}") from None
 
 
 if __name__ == "__main__":

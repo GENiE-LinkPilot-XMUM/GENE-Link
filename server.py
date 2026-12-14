@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 ROOT = Path(__file__).parent
-DB = ROOT / "kinepilot.db"
+DB = Path(os.environ.get("KINEPILOT_DB") or ROOT / "kinepilot.db")
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")  # unverified: check it is still served
 
 # MOCK phase table (demo only, not clinical). weeks_max -> (max_flexion_deg, default_reps)

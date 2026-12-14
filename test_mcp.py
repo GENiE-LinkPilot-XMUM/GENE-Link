@@ -1,0 +1,103 @@
+"""End-to-end MCP test: starts mcp_server.py over stdio like a real client (Claude Desktop/Code) and calls every tool.
+Run: python test_mcp.py   (uses a temp DB, no network, no API key)
+"""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+ROOT = Path(__file__).parent
+PDF = str(ROOT / "samples" / "Simulated_ACL_Week4_Discharge.pdf")
+fails = []
+
+
+def check(name, cond, detail=""):
+    if not cond:
+        fails.append(f"{name}: {detail}")
+
+
+async def main():
+    env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "SMTP_HOST")}
+    env["KINEPILOT_DB"] = str(Path(tempfile.mkdtemp()) / "mcp.db")
+    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "mcp_server.py")], env=env,
+                                   cwd=tempfile.gettempdir())  # clients launch from anywhere
+    async with stdio_client(params) as (r, w), ClientSession(r, w) as s:
+        init = await s.initialize()
+        check("server name", init.serverInfo.name == "kinepilot", init.serverInfo.name)
+        tools = {t.name: t for t in (await s.list_tools()).tools}
+        want = {"phase_limits", "list_exercises", "analyze_session", "next_session", "patient_history",
+                "recent_decisions", "onboard_from_pdf", "send_reminder"}
+        check("tool list", want <= set(tools), sorted(tools))
+        for t in tools.values():
+            check(f"{t.name} has description", len(t.description or "") > 20)
+
+        async def call(name, **args):
+            res = await s.call_tool(name, args)
+            text = res.content[0].text if res.content else ""
+            if res.isError:
+                return None, text
+            sc = getattr(res, "structuredContent", None)
+            if isinstance(sc, dict) and set(sc) == {"result"}:
+                return sc["result"], text
+            return (sc if sc is not None else json.loads(text)), text
+
+        # happy path: onboarding -> session -> next plan -> history -> audit -> reminder
+        p, _ = await call("phase_limits", week=4)
+        check("phase 4", p == {"max_flexion_deg": 45, "target_reps": 10, "max_slr_deg": 45, "week": 4}, p)
+        p, _ = await call("phase_limits", week=-5)
+        check("phase clamps negative week", p and p["week"] == 0, p)
+        ex, _ = await call("list_exercises", week=1)
+        check("week1 excludes seated_flexion", ex and "seated_flexion" not in ex and "slr" in ex, ex)
+
+        prof, err = await call("onboard_from_pdf", pdf_path=PDF, patient_id="demo")
+        check("onboard", prof and prof["post_op_week"] == 4 and prof["patient_name"].startswith("Alex"), err)
+
+        ok, err = await call("analyze_session", patient_id="demo", exercise="slr", week=4, target_reps=10,
+                             completed_reps=10, max_flexion_deg=40, pain_score=1)
+        check("analyze progress", ok and ok["next_session_action"] == "progress" and ok["agent_log"], err)
+        bad, err = await call("analyze_session", patient_id="demo", exercise="mini_squat", week=4, target_reps=10,
+                              completed_reps=10, max_flexion_deg=40, pain_score=8)
+        check("pain 8 -> pause, 0 reps", bad and bad["next_session_action"] == "pause"
+              and bad["updated_target_reps"] == 0 and bad["safety_alert"], err)
+        lag, err = await call("analyze_session", patient_id="demo2", exercise="slr", week=4, target_reps=10,
+                              completed_reps=10, max_flexion_deg=40, pain_score=0, extension_lag_events=4)
+        check("ext lag -> downgrade", lag and lag["next_session_action"] == "downgrade", err)
+
+        nxt, err = await call("next_session", patient_id="demo", week=4)
+        check("next after pause", nxt and nxt["action"] == "pause" and nxt["target_reps"] == 0, nxt or err)
+        h, err = await call("patient_history", patient_id="demo", n=1000)
+        check("history", h and len(h["sessions"]) == 2 and h["streak_days"] == 1 and len(h["last_7_days"]) == 7, h or err)
+        d, err = await call("recent_decisions", patient_id="demo")
+        d = (d or {}).get("decisions")
+        check("decisions", isinstance(d, list) and len(d) == 2 and d[0]["final"]["next_session_action"] == "pause", d or err)
+        d, err = await call("recent_decisions", patient_id="nobody")
+        check("decisions empty", d and d["decisions"] == [], d or err)
+        n, err = await call("send_reminder", patient_id="demo", channel="telegram")
+        check("reminder preview", n and n["channel"] == "mock_preview" and "paused" in n["message"], n or err)
+
+        # bad input must come back as a tool error, never kill the server
+        for name, args, why in [
+            ("analyze_session", dict(patient_id="x", exercise="deadlift", week=4, target_reps=10, completed_reps=10,
+                                     max_flexion_deg=40, pain_score=0), "unknown exercise"),
+            ("analyze_session", dict(patient_id="x", exercise="slr", week=4, target_reps=10, completed_reps=10,
+                                     max_flexion_deg=40, pain_score=11), "pain out of range"),
+            ("analyze_session", dict(patient_id="x", exercise="slr", week=99, target_reps=10, completed_reps=10,
+                                     max_flexion_deg=40, pain_score=0), "week out of range"),
+            ("onboard_from_pdf", dict(pdf_path=str(ROOT / "server.py")), "not a pdf"),
+            ("onboard_from_pdf", dict(pdf_path=str(ROOT / "missing.pdf")), "missing file"),
+            ("send_reminder", dict(patient_id="demo", channel="sms"), "bad channel"),
+        ]:
+            out, err = await call(name, **args)
+            check(f"reject {why}", out is None and err, out)
+        alive, _ = await call("phase_limits", week=1)
+        check("server alive after errors", alive and alive["max_flexion_deg"] == 30, alive)
+
+
+asyncio.run(main())
+print("\n".join(f"FAIL {f}" for f in fails) or "MCP E2E OK")
+sys.exit(1 if fails else 0)
