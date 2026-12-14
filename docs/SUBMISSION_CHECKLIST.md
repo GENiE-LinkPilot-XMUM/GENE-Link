@@ -12,6 +12,7 @@ Official submission rules were not in the repo. Check this list against the comp
 | A4 | `cd frontend && npx next build` | build succeeds | production bundle |
 | A5 | `python verify.py` | `VERIFY OK` (~1 min) | exhaustive safety invariants, ~5.7M cases |
 | A6 | `cd frontend && npm run test:fsm` | `FSM OK (11 checks)` | rep counting, valgus/lag debounce, over-cap, jitter |
+| A7 | `python parity.py` | `PARITY OK` (3456 cases) | offline browser agent makes the same safety decisions as server.py |
 
 Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a real 10-day story.
 
