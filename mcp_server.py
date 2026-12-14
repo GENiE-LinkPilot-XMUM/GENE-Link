@@ -50,9 +50,50 @@ def analyze_session(patient_id: str, exercise: Literal["slr", "mini_squat", "sea
 
 
 @mcp.tool()
-def next_session(patient_id: str, week: int) -> dict:
-    """What the patient should do next session (agent's last plan, re-bounded by the week's caps)."""
-    return server.next_plan(patient_id, week)
+def today_plan(patient_id: str) -> dict:
+    """Today's plan and status for a patient: rest (paused by guardrail) | unscheduled | done | upcoming | due |
+    overdue, with minutes to the slot and estimated session length."""
+    return server.today_status(patient_id)
+
+
+@mcp.tool()
+def set_schedule(patient_id: str,
+                 slot: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="daily time HH:MM")],
+                 anchor: Annotated[str, Field(max_length=40, description="habit it follows, e.g. after dinner")] = "",
+                 channel: Literal["telegram", "email"] = "telegram") -> dict:
+    """Fix the patient's daily training time, tied to an existing habit. Returns today's status."""
+    return server.save_schedule(server.Schedule(patient_id=patient_id, slot=slot, anchor=anchor, channel=channel))
+
+
+@mcp.tool()
+def log_excuse(patient_id: str, kind: Literal["no_time", "tired", "forgot", "pain"],
+               pain_score: Annotated[int | None, Field(ge=0, le=10)] = None) -> dict:
+    """Record why the patient is skipping and get the smallest safe alternative: a mini session for no_time/tired,
+    start-now for forgot, rest for pain. Never raises the plan; pain always means rest."""
+    return server.handle_excuse(patient_id, kind, pain_score)
+
+
+@mcp.tool()
+def night_brief(patient_id: str, send: bool = False) -> dict:
+    """Tomorrow's when/what/how-far/how-long message. send=true delivers it on the patient's channel."""
+    msg = server.night_brief(patient_id)
+    if not send:
+        return {"patient_id": patient_id, "message": msg, "sent": False}
+    channel = (server.load_schedule(patient_id) or {}).get("channel", "telegram")
+    out = _send(patient_id, channel, msg)
+    return {**out, "sent": out["channel"] != "mock_preview"}
+
+
+@mcp.tool()
+def adherence_report(patient_id: str, days: Annotated[int, Field(ge=1, le=90)] = 14) -> dict:
+    """Adherence over the last N days: active days, on-time days vs the slot, excuses by kind and weekday."""
+    return server.adherence(patient_id, days)
+
+
+@mcp.tool()
+def at_risk_patients(days: Annotated[int, Field(ge=1, le=30)] = 7) -> dict:
+    """Clinician triage: every patient needing attention (paused, pain rising, overdue, inactive, many excuses)."""
+    return {"patients": server.at_risk(days)}
 
 
 @mcp.tool()
@@ -86,8 +127,13 @@ def onboard_from_pdf(pdf_path: str, patient_id: str = "mock_user_01", week_hint:
 @mcp.tool()
 def send_reminder(patient_id: str, channel: Literal["telegram", "email"] = "telegram") -> dict:
     """Send the streak reminder via telegram or email (preview only if that channel is not configured)."""
+    return _send(patient_id, channel)
+
+
+def _send(patient_id: str, channel: str, msg: str | None = None) -> dict:
+    # message text is always built by server code, never free text from the model
     try:
-        return server.send_nudge(patient_id, channel)
+        return server.send_nudge(patient_id, channel, msg)
     except Exception as e:  # exception text could carry the bot URL/token: report the type only
         raise RuntimeError(f"{channel} send failed: {type(e).__name__}") from None
 

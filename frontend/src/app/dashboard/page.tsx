@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AgentReviewCard } from "@/components/AgentReviewCard";
 import { RomTrendChart } from "@/components/RomTrendChart";
+import { ScheduleCard } from "@/components/ScheduleCard";
 import { StreakCard } from "@/components/StreakCard";
 import { fetchDashboard } from "@/lib/api";
 import { EXERCISES, getPhaseForWeek } from "@/lib/exercises";
@@ -127,6 +128,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="space-y-4">
+          <ScheduleCard patientId={data.profile.patient_id} />
           <StreakCard
             patientId={data.profile.patient_id}
             streakDays={data.streakDays}

@@ -101,3 +101,44 @@ except RuntimeError as e:
 r = c.post("/api/nudge/demo", json={"patient_id": "ob"}); assert r.status_code == 502 and "SECRET123" not in r.text
 for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"): os.environ.pop(k)
 print("V2 OK")
+# anti-procrastination: slot status, excuses (pain always rest, never raise plan), brief, adherence, triage, reminders
+import datetime as dt
+T = dt.datetime.combine(dt.date.today(), dt.time(19, 0))
+assert server.today_status("sch")["status"] == "unscheduled"
+assert c.post("/api/schedule", json={"patient_id": "sch", "slot": "25:00"}).status_code == 422
+assert c.post("/api/schedule", json={"patient_id": "sch", "slot": "19:00", "anchor": "x" * 41}).status_code == 422
+s = c.post("/api/schedule", json={"patient_id": "sch", "slot": "19:00", "anchor": "after dinner"}).json()
+assert s["schedule"]["slot"] == "19:00" and s["minutes"] > 0
+st = lambda mins: server.today_status("sch", T + dt.timedelta(minutes=mins))["status"]
+assert (st(-10), st(0), st(29), st(31)) == ("upcoming", "due", "due", "overdue"), (st(-10), st(0), st(29), st(31))
+base_plan = server.today_status("sch", T)["plan"]
+for kind in ("no_time", "tired"):
+    e = c.post("/api/excuse", json={"patient_id": "sch", "kind": kind}).json()
+    assert e["action"] == "mini" and e["plan"]["sets"] == 1 and e["plan"]["target_reps"] <= base_plan["target_reps"]
+    assert e["plan"]["max_flexion_deg"] <= base_plan["max_flexion_deg"] and e["minutes"] < server.session_minutes(base_plan["target_reps"])
+assert c.post("/api/excuse", json={"patient_id": "sch", "kind": "forgot"}).json()["action"] == "start_now"
+p1 = c.post("/api/excuse", json={"patient_id": "sch", "kind": "pain", "pain_score": 3}).json()
+p2 = c.post("/api/excuse", json={"patient_id": "sch", "kind": "pain", "pain_score": 7}).json()
+assert p1["action"] == p2["action"] == "rest" and not p1["safety_alert"] and p2["safety_alert"] and p1["plan"] is None
+assert c.post("/api/excuse", json={"patient_id": "sch", "kind": "lazy"}).status_code == 422
+assert c.post("/api/excuse", json={"patient_id": "sch", "kind": "pain", "pain_score": 11}).status_code == 422
+assert "19:00 (after dinner)" in c.get("/api/brief", params={"patient_id": "sch"}).json()["message"]
+# paused patient: status rest, every excuse -> rest, brief says rest day
+c.post("/api/schedule", json={"patient_id": "pz", "slot": "08:00"})
+assert server.today_status("pz")["status"] == "rest" and server.handle_excuse("pz", "no_time")["action"] == "rest"
+assert "rest day" in server.night_brief("pz")
+a = c.get("/api/adherence", params={"patient_id": "sch"}).json()
+assert a["active_days"] == 0 and a["excuses"] == {"no_time": 1, "tired": 1, "forgot": 1, "pain": 2} and a["slot"] == "19:00", a
+post(patient_id="sch"); assert server.today_status("sch", T)["status"] == "done" and server.adherence("sch")["active_days"] == 1
+risk = {r["patient_id"]: r for r in server.at_risk()}
+assert "training paused by guardrail" in risk["pz"]["flags"] and any("excuses" in f for f in risk["sch"]["flags"]), risk
+assert any("pain rising" in f for f in risk["trend"]["flags"])
+# reminders: brief after 21:00 and overdue nudge, each once per day
+c.post("/api/schedule", json={"patient_id": "late", "slot": "07:00"})
+late = dt.datetime.combine(dt.date.today(), dt.time(21, 30))
+sent = server.reminder_tick(late)
+assert "late:brief" in sent and "late:overdue" in sent and "sch:brief" in sent and "sch:overdue" not in sent, sent
+assert server.reminder_tick(late) == []  # idempotent
+assert server.reminder_tick(dt.datetime.combine(dt.date.today(), dt.time(6, 0))) == []
+assert (server.session_minutes(10), server.session_minutes(5, 1), server.session_minutes(0)) == (5, 3, 0)
+print("SCHEDULE OK")

@@ -2,7 +2,9 @@
 + deterministic guardrails that always have the last word.
 Run: python server.py  ->  http://localhost:8000
 """
+import asyncio
 import base64
+import contextlib
 import datetime as dt
 import io
 import json
@@ -163,6 +165,11 @@ def db():
     c.execute("create table if not exists decisions(ts real, patient_id text, mode text, "
               "rules text, proposal text, final text, log text)")
     c.execute("create table if not exists profiles(patient_id text primary key, ts real, profile text)")
+    c.execute("create table if not exists schedules(patient_id text primary key, slot text, anchor text, "
+              "channel text, ts real)")
+    c.execute("create table if not exists excuses(ts real, patient_id text, kind text, pain int)")
+    c.execute("create table if not exists reminders(patient_id text, day text, kind text, "
+              "primary key(patient_id, day, kind))")
     cols = {x[1] for x in c.execute("pragma table_info(sessions)")}
     for col, typ in (("exercise", "text"), ("cap_flex", "real"), ("extension_lag", "int")):
         if col not in cols:  # migrate DBs created before these fields existed
@@ -319,7 +326,24 @@ def run_agent(r: Report) -> tuple[Run, str, str]:
     return run, mode, coaching
 
 
-app = FastAPI(title="KinePilot")
+async def reminder_loop():
+    while True:
+        try:
+            await asyncio.to_thread(reminder_tick)
+        except Exception as e:  # a bad tick must not stop future reminders
+            print("reminder tick failed:", type(e).__name__, file=sys.stderr)
+        await asyncio.sleep(60)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_):
+    task = asyncio.create_task(reminder_loop()) if os.environ.get("KINEPILOT_REMINDERS") == "1" else None
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="KinePilot", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get(
     "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(","), allow_methods=["*"], allow_headers=["*"])
 
@@ -492,6 +516,11 @@ def load_profile(patient_id: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
+def patient_week(patient_id: str) -> int:
+    """Post-op week from onboarding; week 0 (strictest caps) when unknown."""
+    return (load_profile(patient_id) or {}).get("post_op_week", 0)
+
+
 @app.post("/api/onboarding")
 async def onboarding(file: UploadFile = File(...), post_op_week_hint: str | None = Form(None),
                      patient_id: str = Form("mock_user_01")):
@@ -549,7 +578,7 @@ def nudge_message(patient_id: str) -> str:
     profile = load_profile(patient_id) or {}
     name = (profile.get("patient_name") or "there").split(" (")[0]
     n, _ = streak(patient_id)
-    plan = next_plan(patient_id, profile.get("post_op_week", 4))
+    plan = next_plan(patient_id, patient_week(patient_id))
     if plan["action"] == "pause":
         return f"Hi {name}, your last session was paused for safety. Rest today and check in with your clinician."
     risk = f"Your {n}-day ACL rehab streak is at risk! " if n else "Let's start your ACL rehab streak today! "
@@ -557,9 +586,9 @@ def nudge_message(patient_id: str) -> str:
             f"(<= {plan['max_flexion_deg']} deg cap, {plan['target_reps']} reps) today.")
 
 
-def send_nudge(patient_id: str, channel: str) -> dict:
+def send_nudge(patient_id: str, channel: str, msg: str | None = None) -> dict:
     """Send for real when the channel's env vars are set; otherwise return a preview (channel=mock_preview)."""
-    msg, env = nudge_message(patient_id), os.environ.get
+    msg, env = msg or nudge_message(patient_id), os.environ.get
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     if channel == "telegram" and env("TELEGRAM_BOT_TOKEN") and env("TELEGRAM_CHAT_ID"):
         req = urllib.request.Request(
@@ -588,6 +617,199 @@ def nudge_demo(b: Nudge):
         return send_nudge(b.patient_id, b.channel)
     except Exception as e:  # network/credential failure must not crash the demo; never echo the token
         raise HTTPException(502, f"{b.channel} send failed: {type(e).__name__}")
+
+
+# ---------- anti-procrastination: fixed daily slot, excuse handling, night-before brief, adherence ----------
+# A fixed time anchored to a daily habit ("after dinner, 19:00") is an implementation intention: the strongest
+# simple lever on follow-through. Pain is never treated as an excuse to beat: it always routes to rest.
+GRACE_MIN, BRIEF_HOUR = 30, 21  # minutes after the slot before 'overdue'; hour the night-before brief goes out
+
+
+def session_minutes(reps: int, sets: int = 2) -> int:
+    # 2 min warm-up + ~5 s per rep (rounded up) + 1 min rest between sets
+    return 0 if reps <= 0 else 2 + -(-sets * reps * 5 // 60) + (sets - 1)
+
+
+class Schedule(BaseModel):
+    patient_id: str = Field("mock_user_01", max_length=40)
+    slot: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # local time HH:MM
+    anchor: str = Field("", max_length=40)  # habit it follows, e.g. "after dinner"
+    channel: str = Field("telegram", pattern="^(telegram|email)$")
+
+
+def save_schedule(s: Schedule) -> dict:
+    with db() as c:
+        c.execute("insert or replace into schedules values(?,?,?,?,?)",
+                  (s.patient_id, s.slot, s.anchor, s.channel, time.time()))
+    return today_status(s.patient_id)
+
+
+def load_schedule(patient_id: str) -> dict | None:
+    with db() as c:
+        row = c.execute("select slot,anchor,channel from schedules where patient_id=?", (patient_id,)).fetchone()
+    return dict(zip(("slot", "anchor", "channel"), row)) if row else None
+
+
+def today_status(patient_id: str, now: dt.datetime | None = None) -> dict:
+    """status: rest (agent paused training) | unscheduled | done | upcoming | due | overdue."""
+    now = now or dt.datetime.now()
+    plan, sch = next_plan(patient_id, patient_week(patient_id)), load_schedule(patient_id)
+    out = dict(patient_id=patient_id, schedule=sch, plan=plan, minutes=session_minutes(plan["target_reps"]),
+               minutes_to_slot=None, done_today=now.date() in session_days(patient_id))
+    if plan["action"] == "pause":
+        return dict(out, status="rest", minutes=0)
+    if out["done_today"]:
+        return dict(out, status="done")
+    if not sch:
+        return dict(out, status="unscheduled")
+    h, m = map(int, sch["slot"].split(":"))
+    delta = int((dt.datetime.combine(now.date(), dt.time(h, m)) - now).total_seconds() // 60)
+    status = "upcoming" if delta > 0 else "due" if delta > -GRACE_MIN else "overdue"
+    return dict(out, status=status, minutes_to_slot=delta)
+
+
+class Excuse(BaseModel):
+    patient_id: str = Field("mock_user_01", max_length=40)
+    kind: str = Field(pattern="^(no_time|tired|forgot|pain)$")
+    pain_score: int | None = Field(None, ge=0, le=10)
+
+
+def handle_excuse(patient_id: str, kind: str, pain_score: int | None = None,
+                  now: dt.datetime | None = None) -> dict:
+    """Turn 'not today' into the smallest safe action. Never pushes through pain, never raises the plan."""
+    st = today_status(patient_id, now)
+    plan = st["plan"]
+    with db() as c:
+        c.execute("insert into excuses values(?,?,?,?)", (time.time(), patient_id, kind, pain_score))
+    if kind == "pain" or st["status"] == "rest":
+        alert = (pain_score or 0) >= 6 or st["status"] == "rest"
+        msg = ("No training today. Rest, ice and elevate; contact your clinician if pain does not settle."
+               if alert else "Don't train through pain. Rest today; if it is still there tomorrow, tell your "
+                             "clinician. I've logged it for them.")
+        return dict(action="rest", safety_alert=alert, message=msg, plan=None)
+    if kind == "forgot":
+        return dict(action="start_now", safety_alert=False, plan=dict(plan, sets=2), minutes=st["minutes"],
+                    message=f"No problem. Start now: {plan['target_reps']} reps x 2 sets, knee <= "
+                            f"{plan['max_flexion_deg']} deg, about {st['minutes']} min.")
+    reps = min(plan["target_reps"], max(3, plan["target_reps"] // 2))  # mini session: 1 set, half reps
+    mins = session_minutes(reps, 1)
+    return dict(action="mini", safety_alert=False, minutes=mins, plan=dict(plan, sets=1, target_reps=reps),
+                message=f"Just {mins} minutes: 1 set of {reps} {plan['exercise'].replace('_', ' ')}, knee <= "
+                        f"{plan['max_flexion_deg']} deg. Small counts, and it keeps your streak alive.")
+
+
+def night_brief(patient_id: str) -> str:
+    """Tomorrow's commitment: when, what, how far, how long."""
+    plan, sch = next_plan(patient_id, patient_week(patient_id)), load_schedule(patient_id)
+    if plan["action"] == "pause":
+        return "Tomorrow is a rest day: training is paused for safety. Check in with your clinician."
+    when = f"at {sch['slot']}" + (f" ({sch['anchor']})" if sch["anchor"] else "") if sch else "(no time set yet)"
+    return (f"Tomorrow {when}: {plan['exercise'].replace('_', ' ')}, {plan['target_reps']} reps x 2 sets, "
+            f"knee <= {plan['max_flexion_deg']} deg, about {session_minutes(plan['target_reps'])} min. "
+            "Lay out your mat tonight so starting takes 10 seconds.")
+
+
+def adherence(patient_id: str, days: int = 14, today: dt.date | None = None) -> dict:
+    """Active days, on-time days (session within 90 min of the slot), and which excuses come up, by weekday."""
+    today = today or dt.date.today()
+    start = today - dt.timedelta(days=days - 1)
+    since = time.mktime(start.timetuple())
+    sch = load_schedule(patient_id)
+    with db() as c:
+        ts = [t for (t,) in c.execute("select ts from sessions where patient_id=? and ts>=?", (patient_id, since))]
+        exc = c.execute("select ts,kind from excuses where patient_id=? and ts>=?", (patient_id, since)).fetchall()
+    active = {dt.date.fromtimestamp(t) for t in ts}
+    on_time = set()
+    if sch:  # shortcut: judged against the current slot; store slot per day if patients change it often
+        h, m = map(int, sch["slot"].split(":"))
+        for t in ts:
+            d = dt.datetime.fromtimestamp(t)
+            if abs((d - dt.datetime.combine(d.date(), dt.time(h, m))).total_seconds()) <= 90 * 60:
+                on_time.add(d.date())
+    kinds: dict[str, int] = {}
+    weekdays: dict[str, int] = {}
+    for t, k in exc:
+        kinds[k] = kinds.get(k, 0) + 1
+        wd = dt.date.fromtimestamp(t).strftime("%a")
+        weekdays[wd] = weekdays.get(wd, 0) + 1
+    return dict(patient_id=patient_id, window_days=days, active_days=len(active), on_time_days=len(on_time),
+                adherence_pct=round(100 * len(active) / days), excuses=kinds, excuse_weekdays=weekdays,
+                slot=sch["slot"] if sch else None)
+
+
+def at_risk(days: int = 7) -> list[dict]:
+    """Every known patient with the reasons they need attention, most flags first. Clinician triage view."""
+    with db() as c:
+        ids = {r[0] for q in ("select patient_id from profiles", "select patient_id from schedules",
+                              "select distinct patient_id from sessions") for r in c.execute(q)}
+    out = []
+    for pid in sorted(ids):
+        flags, hist = [], history(pid, 3)
+        st = today_status(pid)
+        if st["status"] == "rest":
+            flags.append("training paused by guardrail")
+        pains = [h["pain"] for h in reversed(hist)]
+        if len(pains) == 3 and pains[0] <= pains[1] <= pains[2] and pains[2] >= 3:
+            flags.append(f"pain rising {pains}")
+        if st["status"] == "overdue":
+            flags.append("today's session overdue")
+        if not hist or time.time() - hist[0]["ts"] > 2 * 86400:
+            flags.append("no session in 2+ days")
+        a = adherence(pid, days)
+        if sum(a["excuses"].values()) >= 3:
+            flags.append(f"{sum(a['excuses'].values())} excuses in {days} days: {a['excuses']}")
+        if flags:
+            out.append(dict(patient_id=pid, flags=flags, adherence_pct=a["adherence_pct"], status=st["status"]))
+    return sorted(out, key=lambda x: -len(x["flags"]))
+
+
+def reminder_tick(now: dt.datetime | None = None) -> list[str]:
+    """One pass: night-before brief after BRIEF_HOUR, overdue nudge after slot+GRACE. Each at most once a day."""
+    now, sent = now or dt.datetime.now(), []
+    with db() as c:
+        rows = c.execute("select patient_id, channel from schedules").fetchall()
+    for pid, channel in rows:
+        due = []
+        if now.hour >= BRIEF_HOUR:
+            due.append(("brief", night_brief(pid)))
+        if today_status(pid, now)["status"] == "overdue":
+            due.append(("overdue", None))
+        for kind, msg in due:
+            with db() as c:  # claim first so a crash or a second worker never double-sends
+                if c.execute("insert or ignore into reminders values(?,?,?)",
+                             (pid, now.date().isoformat(), kind)).rowcount == 0:
+                    continue
+            try:
+                send_nudge(pid, channel, msg)
+                sent.append(f"{pid}:{kind}")
+            except Exception as e:
+                print(f"reminder {pid}:{kind} failed: {type(e).__name__}", file=sys.stderr)
+    return sent
+
+
+@app.post("/api/schedule")
+def set_schedule(s: Schedule):
+    return save_schedule(s)
+
+
+@app.get("/api/schedule/today")
+def schedule_today(patient_id: str = "mock_user_01"):
+    return today_status(patient_id)
+
+
+@app.post("/api/excuse")
+def excuse(b: Excuse):
+    return handle_excuse(b.patient_id, b.kind, b.pain_score)
+
+
+@app.get("/api/adherence")
+def adherence_api(patient_id: str = "mock_user_01", days: int = 14):
+    return adherence(patient_id, max(1, min(days, 90)))
+
+
+@app.get("/api/brief")
+def brief(patient_id: str = "mock_user_01"):
+    return {"patient_id": patient_id, "message": night_brief(patient_id)}
 
 
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

@@ -30,9 +30,10 @@ async def main():
         init = await s.initialize()
         check("server name", init.serverInfo.name == "kinepilot", init.serverInfo.name)
         tools = {t.name: t for t in (await s.list_tools()).tools}
-        want = {"phase_limits", "list_exercises", "analyze_session", "next_session", "patient_history",
-                "recent_decisions", "onboard_from_pdf", "send_reminder"}
-        check("tool list", want <= set(tools), sorted(tools))
+        want = {"phase_limits", "list_exercises", "analyze_session", "today_plan", "patient_history",
+                "recent_decisions", "onboard_from_pdf", "send_reminder", "set_schedule", "log_excuse",
+                "night_brief", "adherence_report", "at_risk_patients"}
+        check("tool list", want == set(tools), sorted(tools))
         for t in tools.values():
             check(f"{t.name} has description", len(t.description or "") > 20)
 
@@ -68,8 +69,25 @@ async def main():
                               completed_reps=10, max_flexion_deg=40, pain_score=0, extension_lag_events=4)
         check("ext lag -> downgrade", lag and lag["next_session_action"] == "downgrade", err)
 
-        nxt, err = await call("next_session", patient_id="demo", week=4)
-        check("next after pause", nxt and nxt["action"] == "pause" and nxt["target_reps"] == 0, nxt or err)
+        nxt, err = await call("today_plan", patient_id="demo")
+        check("today after pause = rest", nxt and nxt["status"] == "rest" and nxt["plan"]["target_reps"] == 0, nxt or err)
+
+        # anti-procrastination loop for a patient who is not paused
+        sc, err = await call("set_schedule", patient_id="demo2", slot="19:00", anchor="after dinner")
+        check("set_schedule", sc and sc["schedule"]["slot"] == "19:00", sc or err)
+        e, err = await call("log_excuse", patient_id="demo2", kind="no_time")
+        check("no_time -> mini", e and e["action"] == "mini" and e["plan"]["sets"] == 1, e or err)
+        e, err = await call("log_excuse", patient_id="demo2", kind="pain", pain_score=7)
+        check("pain -> rest + alert", e and e["action"] == "rest" and e["safety_alert"], e or err)
+        b, err = await call("night_brief", patient_id="demo2")
+        check("brief", b and "19:00 (after dinner)" in b["message"] and b["sent"] is False, b or err)
+        b, err = await call("night_brief", patient_id="demo2", send=True)
+        check("brief send -> preview", b and b["channel"] == "mock_preview" and b["sent"] is False, b or err)
+        a, err = await call("adherence_report", patient_id="demo2")
+        check("adherence", a and a["excuses"] == {"no_time": 1, "pain": 1}, a or err)
+        rk, err = await call("at_risk_patients")
+        ids = {p["patient_id"] for p in (rk or {}).get("patients", [])}
+        check("at risk: paused flagged, trained-today not", "demo" in ids and "demo2" not in ids, rk or err)
         h, err = await call("patient_history", patient_id="demo", n=1000)
         check("history", h and len(h["sessions"]) == 2 and h["streak_days"] == 1 and len(h["last_7_days"]) == 7, h or err)
         d, err = await call("recent_decisions", patient_id="demo")
@@ -91,6 +109,10 @@ async def main():
             ("onboard_from_pdf", dict(pdf_path=str(ROOT / "server.py")), "not a pdf"),
             ("onboard_from_pdf", dict(pdf_path=str(ROOT / "missing.pdf")), "missing file"),
             ("send_reminder", dict(patient_id="demo", channel="sms"), "bad channel"),
+            ("set_schedule", dict(patient_id="demo", slot="7pm"), "bad slot"),
+            ("log_excuse", dict(patient_id="demo", kind="lazy"), "bad excuse"),
+            ("log_excuse", dict(patient_id="demo", kind="pain", pain_score=11), "pain out of range"),
+            ("adherence_report", dict(patient_id="demo", days=0), "days out of range"),
         ]:
             out, err = await call(name, **args)
             check(f"reject {why}", out is None and err, out)

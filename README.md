@@ -42,8 +42,20 @@ Otherwise it returns a preview (`channel: "mock_preview"`).
 
 ### MCP server
 
-`mcp_server.py` exposes the agent to any MCP client (same guardrails): `phase_limits`, `list_exercises`,
-`analyze_session`, `next_session`, `patient_history`, `recent_decisions`, `onboard_from_pdf`, `send_reminder`.
+`mcp_server.py` exposes the agent to any MCP client (same guardrails), 13 tools:
+- Patient care: `phase_limits`, `list_exercises`, `onboard_from_pdf`, `analyze_session`, `today_plan`
+- Anti-procrastination: `set_schedule`, `log_excuse`, `night_brief`, `send_reminder`
+- Clinician: `patient_history`, `recent_decisions`, `adherence_report`, `at_risk_patients`
+
+### Anti-procrastination
+
+Each patient fixes a daily time tied to a habit ("19:00, after dinner"). Status: upcoming / due / overdue / done / rest.
+Excuses turn into the smallest safe action: no time or tired gives a 1-set mini session, forgot gives start now,
+pain always gives rest (never "push through"). With `KINEPILOT_REMINDERS=1` the server sends tomorrow's brief after
+21:00 and an overdue nudge 30 min after the slot, each at most once a day. Endpoints: `POST /api/schedule`,
+`GET /api/schedule/today`, `POST /api/excuse`, `GET /api/adherence`, `GET /api/brief`.
+
+Submission and rehearsal checklist: `docs/SUBMISSION_CHECKLIST.md`.
 
 ```
 pip install mcp pypdf
