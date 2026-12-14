@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import { EXERCISES } from "@/lib/exercises";
+import { emitCoachCue } from "@/lib/voiceCoach";
 import { AgentAnalysisResponse } from "@/lib/types";
 
 interface Props {
@@ -22,6 +24,10 @@ export function AgentReviewCard({ analysis, compact = false }: Props) {
         : "border-l-[#16a34a]";
 
   const nextEx = EXERCISES[analysis.next_exercise];
+
+  useEffect(() => {
+    if (!compact) emitCoachCue("agent", analysis.coaching_feedback, analysis.safety_alert);
+  }, [analysis.coaching_feedback, analysis.safety_alert, compact]);
 
   return (
     <div className={`kp-card p-3.5 border-l-4 ${borderColor} space-y-2.5`}>

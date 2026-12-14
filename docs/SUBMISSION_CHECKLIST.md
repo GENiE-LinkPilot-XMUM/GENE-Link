@@ -1,0 +1,45 @@
+# Submission checklist (deadline 2026-12-16)
+
+Official submission rules were not in the repo. Check this list against the competition's own requirements.
+
+## A. Automated checks (run before every push)
+
+| # | Command | Expected | Covers |
+|---|---|---|---|
+| A1 | `python tests.py` | `ALL OK`, `SAMPLES OK`, `V2 OK`, `SCHEDULE OK` | guardrails, agent, endpoints, onboarding, nudge, schedule, excuses, reminders |
+| A2 | `python test_mcp.py` | `MCP E2E OK` | all 13 MCP tools over stdio, bad input, server stays up |
+| A3 | `cd frontend && npx tsc --noEmit` | no output | frontend types |
+| A4 | `cd frontend && npx next build` | build succeeds | production bundle |
+
+## B. Manual rehearsal (two people, real laptop, real camera)
+
+1. `python server.py` and `cd frontend && npm run dev`. Open http://localhost:3000.
+2. Onboarding: upload `samples/Simulated_ACL_Week4_Discharge.pdf`. Expect week 4, left side, 45 deg cap, 3 exercises.
+3. Dashboard: set daily time and habit, Save. Card shows status and session length.
+4. Train: live camera, mini squat. Do 2 clean reps and 1 valgus rep. Expect fish turns yellow and the voice cue.
+5. Submit with pain 2. Expect PROGRESS or DOWNGRADE, agent log, fish reads feedback.
+6. Submit again with pain 8. Expect PAUSE, 0 reps, fish turns red. Dashboard card then says Rest day.
+7. Excuses on a non-paused patient: "No time" gives a mini session; "It hurts" always gives rest.
+8. Nudge: with `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` set, message arrives on the phone.
+9. MCP in Claude Desktop or Claude Code: ask "Which patients need attention and why?" (uses `at_risk_patients`), then "Why was Alex paused?" (uses `recent_decisions`).
+10. Backup: if the camera fails, use Load Local Video with the demo videos.
+11. Turn off Wi-Fi and repeat steps 3-6: everything except Gemini and Telegram must still work.
+
+## C. Things the team still has to produce
+
+| Item | Owner | Status |
+|---|---|---|
+| 3 demo videos in `frontend/public/demo-videos/` (slr, mini squat valgus, seated flexion) | C | missing |
+| MAE table: 10-15 goniometer samples vs Freeze (MAE) readings | C | missing |
+| Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | C | missing |
+| Telegram bot token for the live nudge demo (env var only, never commit) | B | missing |
+| Pitch deck + 2-3 min demo video recording | all | missing |
+
+## D. Files to submit (typical; adjust to the official list)
+
+- Source: GitHub repo link (or zip of `main` after the PR merges). No `node_modules`, `.next`, `*.db`, `.env`.
+- README: what it is, how to run, safety disclaimer (present).
+- Demo video (2-3 min): onboarding, live fault cue, pain-8 pause, excuse to mini session, MCP triage question.
+- Pitch deck: problem (adherence), solution, safety design (LLM never sets a number), MAE validation, vs ReACL/others, team.
+- Validation evidence: MAE table, test output screenshots (A1-A4).
+- Disclaimer on every artifact: prototype, simulated data only, not medical advice.

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
+import { PixelPet } from "@/components/PixelPet";
 
 export const metadata: Metadata = {
   title: "KinePilot · ACL Rehab Coaching Agent",
@@ -20,6 +21,7 @@ export default function RootLayout({
         <main className="flex-1 w-full max-w-[1100px] mx-auto px-6 py-6">
           {children}
         </main>
+        <PixelPet />
       </body>
     </html>
   );

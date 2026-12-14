@@ -268,3 +268,40 @@ export async function triggerDemoNudge(
     return runMockNudge(channel);
   }
 }
+
+// ---------- anti-procrastination (live backend only: no mock, a schedule must be real to be useful) ----------
+export interface TodayStatus {
+  status: "rest" | "unscheduled" | "done" | "upcoming" | "due" | "overdue";
+  schedule: { slot: string; anchor: string; channel: string } | null;
+  plan: NextPlanResponse;
+  minutes: number;
+  minutes_to_slot: number | null;
+}
+
+export interface ExcuseResponse {
+  action: "mini" | "start_now" | "rest";
+  safety_alert: boolean;
+  message: string;
+}
+
+export type ExcuseKind = "no_time" | "tired" | "forgot" | "pain";
+
+export function fetchToday(patientId = "mock_user_01"): Promise<TodayStatus> {
+  return fetchJson<TodayStatus>(`/api/schedule/today?patient_id=${encodeURIComponent(patientId)}`);
+}
+
+export function saveSchedule(patientId: string, slot: string, anchor: string): Promise<TodayStatus> {
+  return fetchJson<TodayStatus>("/api/schedule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, slot, anchor }),
+  });
+}
+
+export function sendExcuse(patientId: string, kind: ExcuseKind, painScore?: number): Promise<ExcuseResponse> {
+  return fetchJson<ExcuseResponse>("/api/excuse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null }),
+  });
+}
