@@ -57,7 +57,9 @@ export default function ClinicianPage() {
       {patients?.map((p) => (
         <div key={p.patient_id} className="kp-card p-4 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <b className="text-[15px]">{p.patient_id}</b>
+            <b className="text-[15px]">
+              {p.patient_name} <span className="text-[12px] font-normal text-[#86868b]">({p.patient_id})</span>
+            </b>
             <span className="text-[12px] text-[#86868b]">
               adherence {p.adherence_pct}% · today: {p.status}
             </span>

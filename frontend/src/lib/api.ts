@@ -1,5 +1,6 @@
 import { getPhaseForWeek, normalizeExerciseId, toLegacyExerciseId } from "./exercises";
 import {
+  boundPlanToWeek,
   computeStreak,
   getMockDashboard,
   loadLocalState,
@@ -60,12 +61,7 @@ export async function checkBackendHealth(): Promise<boolean> {
 
 export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promise<NextPlanResponse> {
   if (getApiModePreference() === "mock") {
-    const state = loadLocalState();
-    const p = getPhaseForWeek(week);
-    return {
-      ...state.nextPlan,
-      max_flexion_deg: Math.min(state.nextPlan.max_flexion_deg, p.max_flexion_deg),
-    };
+    return boundPlanToWeek(loadLocalState().nextPlan, week);
   }
   try {
     const raw = await fetchJson<NextPlanResponse & { exercise: string }>(
@@ -76,12 +72,7 @@ export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promi
       exercise: normalizeExerciseId(raw.exercise),
     };
   } catch {
-    const state = loadLocalState();
-    const p = getPhaseForWeek(week);
-    return {
-      ...state.nextPlan,
-      max_flexion_deg: Math.min(state.nextPlan.max_flexion_deg, p.max_flexion_deg),
-    };
+    return boundPlanToWeek(loadLocalState().nextPlan, week);
   }
 }
 
@@ -286,8 +277,9 @@ export interface ExcuseResponse {
 
 export type ExcuseKind = "no_time" | "tired" | "forgot" | "pain";
 
-export function fetchToday(patientId = "mock_user_01"): Promise<TodayStatus> {
-  return fetchJson<TodayStatus>(`/api/schedule/today?patient_id=${encodeURIComponent(patientId)}`);
+export function fetchToday(patientId = "mock_user_01", week?: number): Promise<TodayStatus> {
+  const w = typeof week === "number" ? `&week=${week}` : "";
+  return fetchJson<TodayStatus>(`/api/schedule/today?patient_id=${encodeURIComponent(patientId)}${w}`);
 }
 
 export function saveSchedule(patientId: string, slot: string, anchor: string): Promise<TodayStatus> {
@@ -298,16 +290,22 @@ export function saveSchedule(patientId: string, slot: string, anchor: string): P
   });
 }
 
-export function sendExcuse(patientId: string, kind: ExcuseKind, painScore?: number): Promise<ExcuseResponse> {
+export function sendExcuse(
+  patientId: string,
+  kind: ExcuseKind,
+  painScore?: number,
+  week?: number
+): Promise<ExcuseResponse> {
   return fetchJson<ExcuseResponse>("/api/excuse", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null }),
+    body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null, week: week ?? null }),
   });
 }
 
 export interface TriagePatient {
   patient_id: string;
+  patient_name: string;
   flags: string[];
   adherence_pct: number;
   status: TodayStatus["status"];

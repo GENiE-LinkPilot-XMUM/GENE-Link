@@ -1,5 +1,5 @@
 """Seed a believable 10-day demo story (SIMULATED patients) through the real agent + guardrails.
-  alex : week 4, steady progress, on time            -> healthy streak, rising ROM
+  alex (id mock_user_01) : week 4, steady progress, on time            -> healthy streak, rising ROM
   mei  : week 1, pain climbs to 7 on the last day    -> guardrail pause, flagged for the clinician
   sam  : week 6, skips with excuses                  -> low adherence, flagged
 Run: python seed_demo.py   (writes kinepilot.db, or KINEPILOT_DB; existing rows for these 3 ids are replaced)
@@ -12,7 +12,8 @@ os.environ.pop("GEMINI_API_KEY", None)  # deterministic: rule agent only
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server  # noqa: E402
 
-IDS = ("alex", "mei", "sam")
+ALEX = "mock_user_01"  # the web app's default patient, so the dashboard opens on this story
+IDS = (ALEX, "mei", "sam")
 real_time = server.time.time
 
 
@@ -35,19 +36,19 @@ def main():
         for t in ("sessions", "decisions", "profiles", "schedules", "excuses", "reminders"):
             c.executemany(f"delete from {t} where patient_id=?", [(i,) for i in IDS])
 
-    week_of = {"alex": 4, "mei": 1, "sam": 6}
-    names = {"alex": "Alex Tan (Simulated)", "mei": "Mei Lin (Simulated)", "sam": "Sam Lee (Simulated)"}
+    week_of = {ALEX: 4, "mei": 1, "sam": 6}
+    names = {ALEX: "Alex Tan (Simulated)", "mei": "Mei Lin (Simulated)", "sam": "Sam Lee (Simulated)"}
     for pid, wk in week_of.items():
         prof = server.parse_discharge(f"Patient Name: {names[pid]}\nPost-op Week: {wk}\nSurgical Side: Left\n"
                                       "Graft Type: Hamstring Autograft", pid, None, "seed")
         server.save_profile(prof)
-    server.save_schedule(server.Schedule(patient_id="alex", slot="19:00", anchor="after dinner"))
+    server.save_schedule(server.Schedule(patient_id=ALEX, slot="19:00", anchor="after dinner"))
     server.save_schedule(server.Schedule(patient_id="mei", slot="09:00", anchor="after breakfast"))
     server.save_schedule(server.Schedule(patient_id="sam", slot="20:30", anchor="after work"))
 
     # alex: 10 days, every day near 19:00, flexion creeping up under the week-4 cap (45)
     for i, d in enumerate(range(10, 0, -1)):
-        session("alex", at(d, 19, 10), exercise="mini_squat" if i % 3 else "slr", week=4, target_reps=10,
+        session(ALEX, at(d, 19, 10), exercise="mini_squat" if i % 3 else "slr", week=4, target_reps=10,
                 completed_reps=10, max_flexion_deg=min(44, 34 + i), cap_flexion_deg=45, over_limit_events=0,
                 knee_valgus_events=1 if i == 2 else 0, avg_hold_sec=2.0, pain_score=2 if i < 4 else 1)
 

@@ -21,7 +21,7 @@ const EXCUSES: { kind: ExcuseKind; label: string }[] = [
 ];
 
 /** Fixed daily slot + excuse handling. Pain always routes to rest, never to "push through". */
-export function ScheduleCard({ patientId }: { patientId: string }) {
+export function ScheduleCard({ patientId, week }: { patientId: string; week: number }) {
   const [today, setToday] = useState<TodayStatus | null>(null);
   const [offline, setOffline] = useState(false);
   const [slot, setSlot] = useState("19:00");
@@ -32,7 +32,7 @@ export function ScheduleCard({ patientId }: { patientId: string }) {
 
   const refresh = useCallback(async () => {
     try {
-      const t = await fetchToday(patientId);
+      const t = await fetchToday(patientId, week);
       // announce only on the transition into "due", not on every 60 s refresh
       if (t.status === "due" && lastStatus.current !== "due") emitCoachCue("guide", STATUS_TEXT.due);
       lastStatus.current = t.status;
@@ -45,7 +45,7 @@ export function ScheduleCard({ patientId }: { patientId: string }) {
     } catch {
       setOffline(true);
     }
-  }, [patientId]);
+  }, [patientId, week]);
 
   useEffect(() => {
     refresh();
@@ -64,7 +64,7 @@ export function ScheduleCard({ patientId }: { patientId: string }) {
 
   const excuse = async (kind: ExcuseKind) => {
     try {
-      const r = await sendExcuse(patientId, kind, kind === "pain" ? pain : undefined);
+      const r = await sendExcuse(patientId, kind, kind === "pain" ? pain : undefined, week);
       setReply(r.message);
       emitCoachCue("agent", r.message, r.safety_alert);
     } catch {

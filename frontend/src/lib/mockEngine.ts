@@ -184,12 +184,19 @@ export function computeStreak(history: SessionHistoryItem[]): {
   return { streakDays, calendar };
 }
 
+/** Same rule as server next_plan: a cached plan never exceeds the caps of the patient's current week. */
+export function boundPlanToWeek(plan: NextPlanResponse, week: number): NextPlanResponse {
+  const phase = getPhaseForWeek(week);
+  const exercise = EXERCISES[plan.exercise]?.minWeek <= week ? plan.exercise : "mini_squat";
+  return { ...plan, exercise, max_flexion_deg: Math.min(plan.max_flexion_deg, phase.max_flexion_deg) };
+}
+
 export function getMockDashboard(): DashboardSnapshot {
   const state = loadLocalState();
   const { streakDays, calendar } = computeStreak(state.history);
   return {
     profile: state.profile,
-    nextPlan: state.nextPlan,
+    nextPlan: boundPlanToWeek(state.nextPlan, state.profile.post_op_week),
     history: [...state.history].sort((a, b) => a.ts - b.ts),
     decisions: [...state.decisions].sort((a, b) => b.ts - a.ts),
     streakDays,

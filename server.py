@@ -516,9 +516,11 @@ def load_profile(patient_id: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
-def patient_week(patient_id: str) -> int:
-    """Post-op week from onboarding; week 0 (strictest caps) when unknown."""
-    return (load_profile(patient_id) or {}).get("post_op_week", 0)
+def patient_week(patient_id: str, fallback: int | None = None) -> int:
+    """Post-op week from the server-side onboarding profile; else the client's week; else 0 (strictest caps)."""
+    w = (load_profile(patient_id) or {}).get("post_op_week")
+    w = w if w is not None else fallback if fallback is not None else 0
+    return max(0, min(int(w), 52))
 
 
 @app.post("/api/onboarding")
@@ -650,10 +652,10 @@ def load_schedule(patient_id: str) -> dict | None:
     return dict(zip(("slot", "anchor", "channel"), row)) if row else None
 
 
-def today_status(patient_id: str, now: dt.datetime | None = None) -> dict:
+def today_status(patient_id: str, now: dt.datetime | None = None, week: int | None = None) -> dict:
     """status: rest (agent paused training) | unscheduled | done | upcoming | due | overdue."""
     now = now or dt.datetime.now()
-    plan, sch = next_plan(patient_id, patient_week(patient_id)), load_schedule(patient_id)
+    plan, sch = next_plan(patient_id, patient_week(patient_id, week)), load_schedule(patient_id)
     out = dict(patient_id=patient_id, schedule=sch, plan=plan, minutes=session_minutes(plan["target_reps"]),
                minutes_to_slot=None, done_today=now.date() in session_days(patient_id))
     if plan["action"] == "pause":
@@ -672,12 +674,13 @@ class Excuse(BaseModel):
     patient_id: str = Field("mock_user_01", max_length=40)
     kind: str = Field(pattern="^(no_time|tired|forgot|pain)$")
     pain_score: int | None = Field(None, ge=0, le=10)
+    week: int | None = Field(None, ge=0, le=52)  # client's week, used only when there is no server-side profile
 
 
 def handle_excuse(patient_id: str, kind: str, pain_score: int | None = None,
-                  now: dt.datetime | None = None) -> dict:
+                  now: dt.datetime | None = None, week: int | None = None) -> dict:
     """Turn 'not today' into the smallest safe action. Never pushes through pain, never raises the plan."""
-    st = today_status(patient_id, now)
+    st = today_status(patient_id, now, week)
     plan = st["plan"]
     with db() as c:
         c.execute("insert into excuses values(?,?,?,?)", (time.time(), patient_id, kind, pain_score))
@@ -757,9 +760,12 @@ def at_risk(days: int = 7) -> list[dict]:
             flags.append("no session in 2+ days")
         a = adherence(pid, days)
         if sum(a["excuses"].values()) >= 3:
-            flags.append(f"{sum(a['excuses'].values())} excuses in {days} days: {a['excuses']}")
+            kinds = ", ".join(f"{k.replace('_', ' ')} x{v}" for k, v in sorted(a["excuses"].items(), key=lambda x: -x[1]))
+            flags.append(f"{sum(a['excuses'].values())} excuses in {days} days ({kinds})")
         if flags:
-            out.append(dict(patient_id=pid, flags=flags, adherence_pct=a["adherence_pct"], status=st["status"]))
+            name = (load_profile(pid) or {}).get("patient_name", pid)
+            out.append(dict(patient_id=pid, patient_name=name, flags=flags, adherence_pct=a["adherence_pct"],
+                            status=st["status"]))
     return sorted(out, key=lambda x: -len(x["flags"]))
 
 
@@ -793,13 +799,13 @@ def set_schedule(s: Schedule):
 
 
 @app.get("/api/schedule/today")
-def schedule_today(patient_id: str = "mock_user_01"):
-    return today_status(patient_id)
+def schedule_today(patient_id: str = "mock_user_01", week: int | None = None):
+    return today_status(patient_id, week=week)
 
 
 @app.post("/api/excuse")
 def excuse(b: Excuse):
-    return handle_excuse(b.patient_id, b.kind, b.pain_score)
+    return handle_excuse(b.patient_id, b.kind, b.pain_score, week=b.week)
 
 
 @app.get("/api/adherence")

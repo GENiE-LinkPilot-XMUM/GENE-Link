@@ -403,7 +403,7 @@ export default function TrainPage() {
         )}
 
         {/* #result card */}
-        {analysis && <AgentReviewCard analysis={analysis} compact />}
+        {analysis && <AgentReviewCard analysis={analysis} compact announce />}
 
         {/* Recent History matching web/index.html h3 + ul#history */}
         <div className="pt-2">

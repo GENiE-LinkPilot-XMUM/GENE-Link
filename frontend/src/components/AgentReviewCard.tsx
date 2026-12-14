@@ -8,6 +8,8 @@ import { AgentAnalysisResponse } from "@/lib/types";
 interface Props {
   analysis: AgentAnalysisResponse;
   compact?: boolean;
+  /** Have the pixel pet read this review aloud. Only for fresh results, not history shown on page load. */
+  announce?: boolean;
 }
 
 /**
@@ -15,7 +17,7 @@ interface Props {
  * white rounded card with 4px left status border (#dc2626 pause, #d97706 downgrade, #16a34a progress)
  * and structured audit log (.log with amber guard entries and green final entry).
  */
-export function AgentReviewCard({ analysis, compact = false }: Props) {
+export function AgentReviewCard({ analysis, compact = false, announce = false }: Props) {
   const borderColor =
     analysis.next_session_action === "pause"
       ? "border-l-[#dc2626]"
@@ -26,8 +28,8 @@ export function AgentReviewCard({ analysis, compact = false }: Props) {
   const nextEx = EXERCISES[analysis.next_exercise];
 
   useEffect(() => {
-    if (!compact) emitCoachCue("agent", analysis.coaching_feedback, analysis.safety_alert);
-  }, [analysis.coaching_feedback, analysis.safety_alert, compact]);
+    if (announce) emitCoachCue("agent", analysis.coaching_feedback, analysis.safety_alert);
+  }, [analysis.coaching_feedback, analysis.safety_alert, announce]);
 
   return (
     <div className={`kp-card p-3.5 border-l-4 ${borderColor} space-y-2.5`}>
