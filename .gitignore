@@ -7,3 +7,6 @@ data/
 CLAUDE.md
 *.db
 .env
+frontend/tsconfig.tsbuildinfo
+frontend/.next/
+frontend/node_modules/

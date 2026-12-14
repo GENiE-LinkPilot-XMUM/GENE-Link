@@ -19,12 +19,41 @@ AI agent for ACL rehabilitation adherence coaching. Runs a pose model in the bro
 ## Run
 
 ```
-pip install fastapi uvicorn
+pip install fastapi uvicorn python-multipart pypdf
 python server.py   # http://localhost:8000
 python tests.py
 ```
 
 Optional: set `GEMINI_API_KEY` as an environment variable. Without it the agent falls back to rule-based text.
+
+New frontend: `cd frontend && npm ci && npm run dev` (http://localhost:3000, proxies `/api/*` to port 8000).
+
+### Endpoints (contract in `docs/TEAM_ALIGNMENT.md`)
+
+`/api/plan`, `/api/next`, `/api/history`, `/api/decisions`, `/api/exercises`, `POST /api/agent/analyze`,
+`POST /api/onboarding` (discharge PDF -> profile + weekly plan), `GET /api/dashboard`, `POST /api/nudge/demo`.
+Exercise IDs: `slr`, `mini_squat`, `seated_flexion` (old `heel_slide` / `sit_to_stand` still accepted).
+
+Simulated discharge PDFs for the demo: `samples/` (regenerate with `python samples/make_discharge_pdfs.py`).
+
+Nudge channels send for real only when configured (environment variables, never commit them):
+`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, or `SMTP_HOST` + `NUDGE_EMAIL_TO` (+ `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`).
+Otherwise it returns a preview (`channel: "mock_preview"`).
+
+### MCP server
+
+`mcp_server.py` exposes the agent to any MCP client (same guardrails): `phase_limits`, `list_exercises`,
+`analyze_session`, `next_session`, `patient_history`, `recent_decisions`, `onboard_from_pdf`, `send_reminder`.
+
+```
+pip install mcp pypdf
+claude mcp add kinepilot -- python /abs/path/to/mcp_server.py
+```
+
+### Pixel pet
+
+Big Fat Fish (`frontend/src/components/PixelPet.tsx`) shows every voice cue as a mood and speech bubble,
+reads the agent's coaching aloud, and speaks page guidance when tapped.
 
 ## License
 
