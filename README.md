@@ -22,6 +22,10 @@ conservative as the rules or more. `verify.py` checks this on every combination 
 
 **Privacy by design.** Pose runs on-device; video never leaves the browser. Works offline without any API key.
 
+| Patient: live form check | Patient: dashboard and daily slot | Clinician: triage and audit trail |
+|---|---|---|
+| ![Knee valgus caught live](docs/screenshots/rehab-valgus.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Clinician triage](docs/screenshots/clinician.jpg) |
+
 ## Demo in 2 minutes
 
 ```
