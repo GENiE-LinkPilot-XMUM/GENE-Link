@@ -7,7 +7,7 @@ import {
   RehabCameraCanvas,
   VideoSourceMode,
 } from "@/components/RehabCameraCanvas";
-import { fetchDashboard, fetchNextPlan, submitSessionForAnalysis } from "@/lib/api";
+import { fetchDashboard, fetchNextPlan, submitSessionForAnalysis, syncProfile } from "@/lib/api";
 import { EXERCISE_ORDER, EXERCISES, getPhaseForWeek } from "@/lib/exercises";
 import { loadLocalState } from "@/lib/mockEngine";
 import {
@@ -53,10 +53,11 @@ export default function TrainPage() {
   }, []);
 
   useEffect(() => {
-    const local = loadLocalState();
-    setWeek(local.profile.post_op_week);
-    setPreferredSide(local.profile.surgical_side);
-    loadPlanAndHistory(local.profile.post_op_week);
+    syncProfile().then((profile) => {
+      setWeek(profile.post_op_week);
+      setPreferredSide(profile.surgical_side);
+      loadPlanAndHistory(profile.post_op_week);
+    });
 
     const onModeChange = () => loadPlanAndHistory(loadLocalState().profile.post_op_week);
     window.addEventListener("kinepilot-mode-change", onModeChange);

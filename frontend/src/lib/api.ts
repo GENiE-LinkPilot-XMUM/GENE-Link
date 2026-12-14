@@ -96,6 +96,10 @@ export async function fetchDashboard(patientId = "mock_user_01"): Promise<Dashbo
       undefined,
       3000
     );
+    // keep the browser's cached profile in step with the server, so Rehab and Dashboard show the same patient/week
+    const synced = loadLocalState();
+    synced.profile = unified.profile;
+    saveLocalState(synced);
     return {
       ...unified,
       nextPlan: {
@@ -317,4 +321,22 @@ export function fetchTriage(days = 7): Promise<{ days: number; patients: TriageP
 
 export function fetchDecisions(patientId: string): Promise<DecisionRecord[]> {
   return fetchJson<DecisionRecord[]>(`/api/decisions?patient_id=${encodeURIComponent(patientId)}`);
+}
+
+/** Server profile wins when the backend has one; otherwise the browser's cached profile. Updates the cache. */
+export async function syncProfile(patientId = "mock_user_01"): Promise<PatientProfile> {
+  const state = loadLocalState();
+  if (getApiModePreference() === "mock") return state.profile;
+  try {
+    const d = await fetchJson<{ profile: PatientProfile }>(
+      `/api/dashboard?patient_id=${encodeURIComponent(patientId)}`,
+      undefined,
+      3000
+    );
+    state.profile = d.profile;
+    saveLocalState(state);
+  } catch {
+    // no server profile yet (404) or offline: keep the cached one
+  }
+  return state.profile;
 }
