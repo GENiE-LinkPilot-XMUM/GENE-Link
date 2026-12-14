@@ -10,6 +10,9 @@ Official submission rules were not in the repo. Check this list against the comp
 | A2 | `python test_mcp.py` | `MCP E2E OK` | all 13 MCP tools over stdio, bad input, server stays up |
 | A3 | `cd frontend && npx tsc --noEmit` | no output | frontend types |
 | A4 | `cd frontend && npx next build` | build succeeds | production bundle |
+| A5 | `python verify.py` | `VERIFY OK` (~1 min) | exhaustive safety invariants, ~5.7M cases |
+
+Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a real 10-day story.
 
 ## B. Manual rehearsal (two people, real laptop, real camera)
 

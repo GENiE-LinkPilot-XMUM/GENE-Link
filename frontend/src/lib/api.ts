@@ -305,3 +305,18 @@ export function sendExcuse(patientId: string, kind: ExcuseKind, painScore?: numb
     body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null }),
   });
 }
+
+export interface TriagePatient {
+  patient_id: string;
+  flags: string[];
+  adherence_pct: number;
+  status: TodayStatus["status"];
+}
+
+export function fetchTriage(days = 7): Promise<{ days: number; patients: TriagePatient[] }> {
+  return fetchJson(`/api/triage?days=${days}`);
+}
+
+export function fetchDecisions(patientId: string): Promise<DecisionRecord[]> {
+  return fetchJson<DecisionRecord[]>(`/api/decisions?patient_id=${encodeURIComponent(patientId)}`);
+}

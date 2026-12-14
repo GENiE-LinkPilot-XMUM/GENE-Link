@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { href: "/train", label: "Rehab" },
   { href: "/dashboard", label: "Dashboard" },
   { href: "/onboarding", label: "Onboarding" },
+  { href: "/clinician", label: "Clinician" },
 ];
 
 export function Navbar() {

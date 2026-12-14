@@ -39,6 +39,7 @@ export default function TrainPage() {
 
   const [showVasForm, setShowVasForm] = useState(false);
   const [painScore, setPainScore] = useState(0);
+  const [pauseAck, setPauseAck] = useState(false); // after a guardrail pause, training needs explicit consent
   const [followUpAnswer, setFollowUpAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [analysis, setAnalysis] = useState<AgentAnalysisResponse | null>(null);
@@ -132,6 +133,7 @@ export default function TrainPage() {
       setAnalysis(res);
       setShowVasForm(false);
       setFollowUpAnswer("");
+      setPauseAck(false); // consent is per session
       await loadPlanAndHistory(week);
       setStatusText("Submitted.");
     } catch (err) {
@@ -323,6 +325,12 @@ export default function TrainPage() {
             ? ". ⚠ Last session triggered safety pause: rest and consult clinician (conservative demo plan shown)."
             : ""}
         </p>
+        {plan?.action === "pause" && (
+          <label className="flex items-center gap-2 text-[13px] text-[#dc2626]">
+            <input type="checkbox" checked={pauseAck} onChange={(e) => setPauseAck(e.target.checked)} />
+            I am pain-free now or my clinician cleared a gentle check-in session.
+          </label>
+        )}
 
         {/* #ask follow-up prompt */}
         {plan?.question && (
@@ -347,7 +355,7 @@ export default function TrainPage() {
           <button
             type="button"
             onClick={handleStart}
-            disabled={isRecording}
+            disabled={isRecording || (plan?.action === "pause" && !pauseAck)}
             className="kp-btn flex-1"
           >
             Start Session

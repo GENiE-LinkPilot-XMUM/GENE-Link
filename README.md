@@ -57,6 +57,17 @@ pain always gives rest (never "push through"). With `KINEPILOT_REMINDERS=1` the 
 
 Submission and rehearsal checklist: `docs/SUBMISSION_CHECKLIST.md`.
 
+### Demo data, clinician view, verification
+
+- `python seed_demo.py` fills a 10-day simulated story through the real agent: Alex (on track), Mei (pain rising,
+  paused by the guardrail), Sam (frequent excuses). Open `/clinician` to see who needs attention and why, with the
+  guardrail audit trail behind every decision.
+- `python verify.py` checks every safety invariant on every combination of a bounded input domain (about 5.7 million
+  cases: all post-op weeks, all pain scores, adversarial LLM proposals), plus a monotone schedule clock, streaks and
+  parser fuzzing. Invariants: pain >= 6 or over-limit >= 3 always pauses; flexion never exceeds the phase cap; the
+  agent is never less conservative than the rules; excuses never raise the plan; pain always means rest.
+  Planting any of these bugs makes it fail.
+
 ```
 pip install mcp pypdf
 python test_mcp.py          # end-to-end over stdio: every tool + bad input, temp DB, no network

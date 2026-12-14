@@ -807,6 +807,12 @@ def adherence_api(patient_id: str = "mock_user_01", days: int = 14):
     return adherence(patient_id, max(1, min(days, 90)))
 
 
+@app.get("/api/triage")
+def triage(days: int = 7):
+    """Clinician view: same data as the MCP at_risk_patients tool."""
+    return {"days": max(1, min(days, 30)), "patients": at_risk(max(1, min(days, 30)))}
+
+
 @app.get("/api/brief")
 def brief(patient_id: str = "mock_user_01"):
     return {"patient_id": patient_id, "message": night_brief(patient_id)}
