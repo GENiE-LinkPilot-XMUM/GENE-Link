@@ -1,5 +1,6 @@
 import { getPhaseForWeek, normalizeExerciseId, toLegacyExerciseId } from "./exercises";
 import {
+  boundPlanToWeek,
   computeStreak,
   getMockDashboard,
   loadLocalState,
@@ -60,12 +61,7 @@ export async function checkBackendHealth(): Promise<boolean> {
 
 export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promise<NextPlanResponse> {
   if (getApiModePreference() === "mock") {
-    const state = loadLocalState();
-    const p = getPhaseForWeek(week);
-    return {
-      ...state.nextPlan,
-      max_flexion_deg: Math.min(state.nextPlan.max_flexion_deg, p.max_flexion_deg),
-    };
+    return boundPlanToWeek(loadLocalState().nextPlan, week);
   }
   try {
     const raw = await fetchJson<NextPlanResponse & { exercise: string }>(
@@ -76,12 +72,7 @@ export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promi
       exercise: normalizeExerciseId(raw.exercise),
     };
   } catch {
-    const state = loadLocalState();
-    const p = getPhaseForWeek(week);
-    return {
-      ...state.nextPlan,
-      max_flexion_deg: Math.min(state.nextPlan.max_flexion_deg, p.max_flexion_deg),
-    };
+    return boundPlanToWeek(loadLocalState().nextPlan, week);
   }
 }
 
@@ -105,6 +96,10 @@ export async function fetchDashboard(patientId = "mock_user_01"): Promise<Dashbo
       undefined,
       3000
     );
+    // keep the browser's cached profile in step with the server, so Rehab and Dashboard show the same patient/week
+    const synced = loadLocalState();
+    synced.profile = unified.profile;
+    saveLocalState(synced);
     return {
       ...unified,
       nextPlan: {
@@ -286,8 +281,9 @@ export interface ExcuseResponse {
 
 export type ExcuseKind = "no_time" | "tired" | "forgot" | "pain";
 
-export function fetchToday(patientId = "mock_user_01"): Promise<TodayStatus> {
-  return fetchJson<TodayStatus>(`/api/schedule/today?patient_id=${encodeURIComponent(patientId)}`);
+export function fetchToday(patientId = "mock_user_01", week?: number): Promise<TodayStatus> {
+  const w = typeof week === "number" ? `&week=${week}` : "";
+  return fetchJson<TodayStatus>(`/api/schedule/today?patient_id=${encodeURIComponent(patientId)}${w}`);
 }
 
 export function saveSchedule(patientId: string, slot: string, anchor: string): Promise<TodayStatus> {
@@ -298,10 +294,49 @@ export function saveSchedule(patientId: string, slot: string, anchor: string): P
   });
 }
 
-export function sendExcuse(patientId: string, kind: ExcuseKind, painScore?: number): Promise<ExcuseResponse> {
+export function sendExcuse(
+  patientId: string,
+  kind: ExcuseKind,
+  painScore?: number,
+  week?: number
+): Promise<ExcuseResponse> {
   return fetchJson<ExcuseResponse>("/api/excuse", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null }),
+    body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null, week: week ?? null }),
   });
+}
+
+export interface TriagePatient {
+  patient_id: string;
+  patient_name: string;
+  flags: string[];
+  adherence_pct: number;
+  status: TodayStatus["status"];
+}
+
+export function fetchTriage(days = 7): Promise<{ days: number; patients: TriagePatient[] }> {
+  return fetchJson(`/api/triage?days=${days}`);
+}
+
+export function fetchDecisions(patientId: string): Promise<DecisionRecord[]> {
+  return fetchJson<DecisionRecord[]>(`/api/decisions?patient_id=${encodeURIComponent(patientId)}`);
+}
+
+/** Server profile wins when the backend has one; otherwise the browser's cached profile. Updates the cache. */
+export async function syncProfile(patientId = "mock_user_01"): Promise<PatientProfile> {
+  const state = loadLocalState();
+  if (getApiModePreference() === "mock") return state.profile;
+  try {
+    const d = await fetchJson<{ profile: PatientProfile }>(
+      `/api/dashboard?patient_id=${encodeURIComponent(patientId)}`,
+      undefined,
+      3000
+    );
+    state.profile = d.profile;
+    saveLocalState(state);
+  } catch {
+    // no server profile yet (404) or offline: keep the cached one
+  }
+  return state.profile;
 }

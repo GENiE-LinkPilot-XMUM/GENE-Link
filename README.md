@@ -4,6 +4,36 @@ AI agent for ACL rehabilitation adherence coaching. Runs a pose model in the bro
 
 > **Not medical advice.** Demo only, simulated records / volunteers only. Not a medical device.
 
+## Why it matters
+
+After ACL reconstruction, recovery depends on months of daily home exercise, and that is where patients drift:
+they skip sessions, push too far too early, or train through pain. KinePilot closes the loop between the patient
+at home and the clinician:
+
+| Who | What they get |
+|---|---|
+| Patient | Live form check in the browser (knee valgus, extension lag, over-cap angle) with voice cues and a pixel pet coach; a fixed daily slot; excuses turned into the smallest safe action |
+| Agent | Plans the next session from history and pain, **inside** limits it cannot exceed |
+| Clinician | Triage of who needs attention and why, with the audit trail behind every decision; also as MCP tools for any AI assistant |
+
+**Safety by construction.** The LLM never sets a number. Caps and reps come from code; the agent may only be as
+conservative as the rules or more. `verify.py` checks this on every combination of a bounded input domain
+(~5.7M cases), and planted bugs make it fail.
+
+**Privacy by design.** Pose runs on-device; video never leaves the browser. Works offline without any API key.
+
+## Demo in 2 minutes
+
+```
+pip install fastapi uvicorn python-multipart pypdf mcp
+python seed_demo.py && python server.py          # backend + 10-day simulated story
+cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
+```
+
+1. **Dashboard**: Alex's 10-day streak, ROM rising under the cap, daily slot, excuse buttons.
+2. **Rehab** with *Simulated Pose* (no camera needed): reps counted, fault injected, fish warns; submit pain 8 and the guardrail pauses.
+3. **Clinician**: Mei (paused, pain rising) and Sam (4 excuses) flagged, with decision logs.
+
 ## Author
 
 - **Yeo Jin Hong** — Leader
@@ -56,6 +86,17 @@ pain always gives rest (never "push through"). With `KINEPILOT_REMINDERS=1` the 
 `GET /api/schedule/today`, `POST /api/excuse`, `GET /api/adherence`, `GET /api/brief`.
 
 Submission and rehearsal checklist: `docs/SUBMISSION_CHECKLIST.md`.
+
+### Demo data, clinician view, verification
+
+- `python seed_demo.py` fills a 10-day simulated story through the real agent: Alex (on track), Mei (pain rising,
+  paused by the guardrail), Sam (frequent excuses). Open `/clinician` to see who needs attention and why, with the
+  guardrail audit trail behind every decision.
+- `python verify.py` checks every safety invariant on every combination of a bounded input domain (about 5.7 million
+  cases: all post-op weeks, all pain scores, adversarial LLM proposals), plus a monotone schedule clock, streaks and
+  parser fuzzing. Invariants: pain >= 6 or over-limit >= 3 always pauses; flexion never exceeds the phase cap; the
+  agent is never less conservative than the rules; excuses never raise the plan; pain always means rest.
+  Planting any of these bugs makes it fail.
 
 ```
 pip install mcp pypdf

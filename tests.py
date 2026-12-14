@@ -142,3 +142,21 @@ assert server.reminder_tick(late) == []  # idempotent
 assert server.reminder_tick(dt.datetime.combine(dt.date.today(), dt.time(6, 0))) == []
 assert (server.session_minutes(10), server.session_minutes(5, 1), server.session_minutes(0)) == (5, 3, 0)
 print("SCHEDULE OK")
+# clinician triage endpoint + demo seed story (runs the real agent; checks the story the pitch relies on)
+tr = c.get("/api/triage", params={"days": 999}).json()
+assert tr["days"] == 30 and {"pz", "sch"} <= {p["patient_id"] for p in tr["patients"]}, tr
+import seed_demo
+seed_demo.main()
+flagged = {p["patient_id"]: p["flags"] for p in server.at_risk()}
+assert "mock_user_01" not in flagged and "mei" in flagged and "sam" in flagged, flagged
+assert server.today_status("mei")["status"] == "rest" and server.streak("mock_user_01")[0] >= 10
+assert all(h["max_flex"] <= 45 for h in server.history("mock_user_01", 10))
+# no server profile: the client's week bounds the plan (was week 0 -> mismatched caps on the dashboard)
+assert server.today_status("noprof", week=4)["plan"]["max_flexion_deg"] == 45
+assert server.today_status("noprof")["plan"]["max_flexion_deg"] == 30
+assert c.get("/api/schedule/today", params={"patient_id": "noprof", "week": 99}).status_code == 200
+assert server.patient_week("noprof", 99) == 52 and server.patient_week("mock_user_01", 0) == 4  # server profile wins
+assert err(error_keyframes=["data:image/jpeg;base64," + "A" * 400_001]) == 422 and err(error_keyframes=["x"] * 6) == 422
+assert post(error_keyframes=["data:image/jpeg;base64,AAAA"])["next_session_action"]
+assert "x2" in str(server.at_risk()) and "{" not in str([f for p in server.at_risk() for f in p["flags"]])
+print("TRIAGE+SEED OK")

@@ -578,6 +578,10 @@ export function RehabCameraCanvas({
             }
           }
 
+          // drop non-finite frames: one NaN would stick in the One-Euro filter state and freeze rep counting
+          if (bio && ![bio.kneeFlexionDeg, bio.slrElevationDeg, bio.valgusRatio].every(Number.isFinite)) {
+            bio = null;
+          }
           if (bio) {
             const tSec = nowMs / 1000;
             const rawPrimary = p.exercise === "slr" ? bio.slrElevationDeg : bio.kneeFlexionDeg;

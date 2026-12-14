@@ -14,7 +14,9 @@ const freshRep = () => ({ state: "up", max: 0, hold: 0, valgusFlag: false, overF
 
 function say(t) { $("status").textContent = t; }
 
-const NAMES = { mini_squat: "mini squat", heel_slide: "足跟滑动 heel slide", sit_to_stand: "坐站 sit-to-stand" };
+// canonical IDs come back from the server now; legacy ones kept for old saved plans
+const NAMES = { mini_squat: "mini squat", slr: "直腿抬高 SLR", seated_flexion: "坐姿屈膝 seated flexion",
+  heel_slide: "足跟滑动 heel slide", sit_to_stand: "坐站 sit-to-stand" };
 let planEx = "mini_squat", pendingQuestion = "";
 
 // Load what the agent decided last time (falls back to the phase table when there is no history)

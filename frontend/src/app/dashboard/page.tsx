@@ -128,7 +128,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="space-y-4">
-          <ScheduleCard patientId={data.profile.patient_id} />
+          <ScheduleCard patientId={data.profile.patient_id} week={data.profile.post_op_week} />
           <StreakCard
             patientId={data.profile.patient_id}
             streakDays={data.streakDays}

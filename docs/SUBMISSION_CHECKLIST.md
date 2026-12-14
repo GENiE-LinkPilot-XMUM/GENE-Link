@@ -10,6 +10,11 @@ Official submission rules were not in the repo. Check this list against the comp
 | A2 | `python test_mcp.py` | `MCP E2E OK` | all 13 MCP tools over stdio, bad input, server stays up |
 | A3 | `cd frontend && npx tsc --noEmit` | no output | frontend types |
 | A4 | `cd frontend && npx next build` | build succeeds | production bundle |
+| A5 | `python verify.py` | `VERIFY OK` (~1 min) | exhaustive safety invariants, ~5.7M cases |
+| A6 | `cd frontend && npm run test:fsm` | `FSM OK (11 checks)` | rep counting, valgus/lag debounce, over-cap, jitter |
+| A7 | `python parity.py` | `PARITY OK` (3456 cases) | offline browser agent makes the same safety decisions as server.py |
+
+Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a real 10-day story.
 
 ## B. Manual rehearsal (two people, real laptop, real camera)
 
@@ -21,7 +26,9 @@ Official submission rules were not in the repo. Check this list against the comp
 6. Submit again with pain 8. Expect PAUSE, 0 reps, fish turns red. Dashboard card then says Rest day.
 7. Excuses on a non-paused patient: "No time" gives a mini session; "It hurts" always gives rest.
 8. Nudge: with `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` set, message arrives on the phone.
-9. MCP in Claude Desktop or Claude Code: ask "Which patients need attention and why?" (uses `at_risk_patients`), then "Why was Alex paused?" (uses `recent_decisions`).
+9. Clinician page (`/clinician`) after `python seed_demo.py`: Mei and Sam flagged, Alex not; "Show agent decisions" lists the guardrail log.
+9b. No camera? Rehab page: **Simulated Pose** + "Inject fault" runs the whole flow.
+9c. MCP in Claude Desktop or Claude Code: ask "Which patients need attention and why?" (uses `at_risk_patients`), then "Why was Alex paused?" (uses `recent_decisions`).
 10. Backup: if the camera fails, use Load Local Video with the demo videos.
 11. Turn off Wi-Fi and repeat steps 3-6: everything except Gemini and Telegram must still work.
 
