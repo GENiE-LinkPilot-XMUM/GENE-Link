@@ -11,6 +11,7 @@ Official submission rules were not in the repo. Check this list against the comp
 | A3 | `cd frontend && npx tsc --noEmit` | no output | frontend types |
 | A4 | `cd frontend && npx next build` | build succeeds | production bundle |
 | A5 | `python verify.py` | `VERIFY OK` (~1 min) | exhaustive safety invariants, ~5.7M cases |
+| A6 | `cd frontend && npm run test:fsm` | `FSM OK (11 checks)` | rep counting, valgus/lag debounce, over-cap, jitter |
 
 Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a real 10-day story.
 

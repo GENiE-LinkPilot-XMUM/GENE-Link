@@ -10,3 +10,4 @@ CLAUDE.md
 frontend/tsconfig.tsbuildinfo
 frontend/.next/
 frontend/node_modules/
+frontend/.fsm-test/
