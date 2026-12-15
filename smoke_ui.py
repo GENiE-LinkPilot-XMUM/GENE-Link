@@ -30,8 +30,9 @@ ERROR_MARKERS = ["Application error", "Unhandled Runtime Error", "Internal Serve
 PAGES = [
     ("/dashboard", ["Alex Tan", "Peak up", "never above the safe cap", "Daily Training Time", "Today"],
      ["Simulated Demo"]),  # "Simulated Demo" = the frontend fell back to mock data: backend wiring broken
-    ("/train", ["post-op week 4", "bend your knee up to", "Start Session", "Stand back so your whole leg"], []),
-    ("/clinician", ["Mei Lin", "Sam Lee", "training paused by guardrail", "excuses in 7 days"],
+    ("/train", ["post-op week 4", "bend your knee up to", "Start Session", "Camera is off", "Enable camera"], []),
+    ("/clinician", ["Mei Lin", "Sam Lee", "training paused by guardrail", "excuses in 7 days", "Care agent",
+                    "Red-team test", "Run now"],
      ["Alex Tan", "Backend offline"]),
     ("/onboarding", ["Upload", "We read your recovery week", "Start training"], []),
 ]
