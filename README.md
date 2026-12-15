@@ -227,6 +227,21 @@ Set `KINEPILOT_DB` to choose the SQLite file (default `kinepilot.db` next to `se
 Big Fat Fish (`frontend/src/components/PixelPet.tsx`) shows every voice cue as a mood and speech bubble,
 reads the agent's coaching aloud, and speaks page guidance when tapped.
 
+## Tools and platforms used (disclosure)
+
+Required by the competition handbook ("All tools and platforms used must be disclosed").
+
+| Purpose | Tool / platform |
+|---|---|
+| Pose estimation (on-device) | Google MediaPipe Pose Landmarker (pretrained; not retrained) |
+| Agent reasoning, PDF extraction | Google Gemini API (`gemini-3.5-flash`, fallback `gemini-3.5-flash-lite`) |
+| Frontend / backend | Next.js, React, Tailwind, Recharts · Python, FastAPI, SQLite, pypdf |
+| Agent tools for AI assistants | Model Context Protocol (MCP) Python SDK |
+| Notifications | Telegram Bot API (optional SMTP email) |
+| Development assistance | Anthropic Claude Code (AI coding assistant) was used during development for code, tests and review; design decisions, testing and the final submission are the team's |
+
+All patient data in the demo is simulated; no personal, non-public or confidential information is used.
+
 ## Before you merge (every PR)
 
 Start from the latest `main` (`git pull`) so you never undo someone's fix in a merge conflict. Then:

@@ -247,9 +247,11 @@ export function RehabCameraCanvas({
                 baseOptions: { modelAssetPath: m.path, delegate },
                 runningMode: "VIDEO",
                 numPoses: 1,
-                minPoseDetectionConfidence: 0.5,
-                minPosePresenceConfidence: 0.5,
-                minTrackingConfidence: 0.5,
+                // 0.6: filters background passers-by (team guide recommends 0.6-0.7); the low end so a
+                // patient standing back for a full-leg view is not dropped. Confirm with a real camera.
+                minPoseDetectionConfidence: 0.6,
+                minPosePresenceConfidence: 0.6,
+                minTrackingConfidence: 0.6,
               });
               usedModel = `${m.name} / ${delegate}`;
               break;
