@@ -18,7 +18,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="min-h-screen flex flex-col">
         <Navbar />
-        <main className="flex-1 w-full max-w-[1100px] mx-auto px-6 py-6">
+        <main className="flex-1 w-full max-w-[1100px] mx-auto px-4 sm:px-6 pt-6 pb-28">{/* pb clears the pet */}
           {children}
         </main>
         <PixelPet />

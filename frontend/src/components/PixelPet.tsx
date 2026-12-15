@@ -76,6 +76,8 @@ export function PixelPet() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
+    // the first-visit hint must not sit on top of content forever
+    timer.current = setTimeout(() => setBubble(""), 6000);
     const onCue = (e: Event) => {
       const { key, text, alert } = (e as CustomEvent<{ key: CoachCueKey; text: string; alert?: boolean }>).detail;
       setMood(alert ? "stop" : MOOD_OF[key] ?? "idle");
@@ -100,7 +102,7 @@ export function PixelPet() {
   const motion = mood === "stop" ? "animate-pulse" : mood === "happy" ? "animate-bounce" : "";
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex items-end gap-2 pointer-events-none">
+    <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-50 flex items-end gap-2 pointer-events-none">
       {bubble && (
         <div role="status" aria-live="polite"
           className="pointer-events-auto max-w-[240px] rounded-2xl bg-white px-3 py-2 text-[13px] leading-snug shadow-lg border border-black/10">
@@ -109,7 +111,7 @@ export function PixelPet() {
       )}
       <button type="button" onClick={guide} aria-label="Big Fat Fish: tap for voice guidance"
         className={`pointer-events-auto ${motion}`} title="Tap for voice guidance">
-        <svg width="100" height="65" viewBox="0 0 20 13" shapeRendering="crispEdges">
+        <svg viewBox="0 0 20 13" shapeRendering="crispEdges" className="w-[68px] h-[44px] sm:w-[100px] sm:h-[65px]">
           {SPRITE.flatMap((row, y) =>
             [...row].map((ch, x) => {
               const fill = colorOf(ch, mood);

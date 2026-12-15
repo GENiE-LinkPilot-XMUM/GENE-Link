@@ -42,19 +42,20 @@ export function Navbar() {
   };
 
   return (
-    <header className="bg-white border-b border-[#ddd] px-6 py-3.5">
-      <div className="max-w-[1100px] mx-auto flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-4">
-          <Link href="/dashboard" className="text-[20px] font-bold tracking-tight text-[#1d1d1f] m-0">
+    <header className="bg-white border-b border-[#ddd] px-4 sm:px-6 py-3">
+      <div className="max-w-[1100px] mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex items-baseline gap-3 min-w-0">
+          <Link href="/dashboard" className="text-[20px] font-bold tracking-tight text-[#1d1d1f] m-0 whitespace-nowrap">
             KinePilot
           </Link>
-          <span className="text-[13px] text-[#86868b]">
-            ACL Rehab Adherence Coach · Simulated Demo Data · Not Medical Advice
+          {/* short form on phones; the disclaimer itself is never dropped */}
+          <span className="text-[12px] sm:text-[13px] text-[#86868b] truncate">
+            <span className="hidden sm:inline">ACL Rehab Adherence Coach · </span>Simulated data · Not medical advice
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <nav className="flex items-center gap-1">
+        <div className="flex items-center gap-2 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <nav className="flex items-center gap-1 whitespace-nowrap">
             {NAV_ITEMS.map(({ href, label }) => {
               const active = pathname === href || (pathname === "/" && href === "/dashboard");
               return (
@@ -77,7 +78,7 @@ export function Navbar() {
             type="button"
             onClick={toggleMode}
             title="Switch between Auto (FastAPI + fallback) and Demo Mock mode"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] border border-[#ddd] bg-[#f6f6f4] text-[12px] text-[#555] hover:text-[#1d1d1f]"
+            className="inline-flex flex-none items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] border border-[#ddd] bg-[#f6f6f4] text-[12px] text-[#555] hover:text-[#1d1d1f] whitespace-nowrap"
           >
             <span
               className={`h-2 w-2 rounded-full ${
@@ -88,7 +89,7 @@ export function Navbar() {
                     : "bg-[#86868b]"
               }`}
             />
-            <span>
+            <span className="sr-only sm:not-sr-only">
               {modePref === "mock"
                 ? "Mock"
                 : backendOnline
