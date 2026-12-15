@@ -52,7 +52,10 @@ def _seed():
         prof = server.parse_discharge(f"Patient Name: {names[pid]}\nPost-op Week: {wk}\nSurgical Side: Left\n"
                                       "Graft Type: Hamstring Autograft", pid, None, "seed")
         server.save_profile(prof)
-    server.save_schedule(server.Schedule(patient_id=ALEX, slot="19:00", anchor="after dinner"))
+    # Alex is the on-time patient: after 18:00 a 19:00 slot would already read "overdue" during an evening rehearsal,
+    # so the slot moves to 23:59 and the story (not trained yet today, nothing late) holds at any hour.
+    alex_slot = "19:00" if dt.datetime.now().hour < 18 else "23:59"
+    server.save_schedule(server.Schedule(patient_id=ALEX, slot=alex_slot, anchor="after dinner"))
     server.save_schedule(server.Schedule(patient_id="mei", slot="09:00", anchor="after breakfast"))
     server.save_schedule(server.Schedule(patient_id="sam", slot="20:30", anchor="after work"))
 

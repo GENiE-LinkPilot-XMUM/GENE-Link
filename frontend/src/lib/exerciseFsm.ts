@@ -240,3 +240,31 @@ export class ExerciseFSM {
     };
   }
 }
+
+/**
+ * A joint the model cannot see (off-frame or low visibility) is a guess. Guessed legs must never count reps or
+ * trigger the cap, so a frame only counts when hip, knee and ankle are all inside the image and clearly seen.
+ */
+export function legInView(joints: Array<{ x: number; y: number; visibility?: number } | undefined>, minVis = 0.5): boolean {
+  return joints.every(
+    (j) => !!j && j.x >= 0 && j.x <= 1 && j.y >= 0 && j.y <= 1 && (j.visibility ?? 1) >= minVis
+  );
+}
+
+/**
+ * Front-view knee flexion comes from MediaPipe world landmarks, whose depth estimate reads a straight standing
+ * knee as roughly 15-28 deg. Without removing that, the angle never drops below SQUAT_END_DEG and no rep ends.
+ * The patient stands tall for about 1 s at session start; the median of a still window becomes the zero.
+ * shortcut: a patient who stands still but bent (<= MAX_OFFSET_DEG) would be zeroed there; replace with a
+ * goniometer-fitted correction once the MAE study gives per-angle error.
+ */
+export const CALIB = { FRAMES: 30, MAX_SPREAD_DEG: 6, MAX_OFFSET_DEG: 25, TIMEOUT_FRAMES: 150 } as const;
+
+/** Offset in degrees once the last CALIB.FRAMES samples are still and plausibly straight, else null (keep waiting). */
+export function standingOffset(samples: number[]): number | null {
+  if (samples.length < CALIB.FRAMES) return null;
+  const s = samples.slice(-CALIB.FRAMES).sort((a, b) => a - b);
+  const spread = s[Math.floor(s.length * 0.9)] - s[Math.floor(s.length * 0.1)];
+  const median = s[s.length >> 1];
+  return spread <= CALIB.MAX_SPREAD_DEG && median <= CALIB.MAX_OFFSET_DEG ? median : null;
+}
