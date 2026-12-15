@@ -94,7 +94,7 @@ export function RomTrendChart({ history }: Props) {
               isAnimationActive={false}>
               <LabelList dataKey="safeCap" content={endLabel((v) => `cap ${v}°`, INK_2, -6)} />
             </Line>
-            <Line type="monotone" dataKey="peakAngle" stroke={PEAK} strokeWidth={2}
+            <Line type="monotone" dataKey="peakAngle" stroke={PEAK} strokeWidth={2} isAnimationActive={false}
               dot={{ r: 4, fill: PEAK, strokeWidth: 2, stroke: "#ffffff" }} activeDot={{ r: 6, stroke: "#ffffff", strokeWidth: 2 }}>
               <LabelList dataKey="peakAngle" content={endLabel((v) => `you ${v}°`, INK, 14)} />
             </Line>
