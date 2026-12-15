@@ -423,3 +423,47 @@ export interface RedteamResult extends AgentAnalysisResponse {
 export function runRedteam(): Promise<RedteamResult> {
   return fetchJson<RedteamResult>("/api/agent/redteam", { method: "POST" }, 60000);
 }
+
+export interface FocusState {
+  patient_id: string;
+  status: TodayStatus["status"];
+  minutes: number;
+  locked: boolean;
+  reason: string;
+}
+
+export interface FocusCheckResult extends FocusState {
+  activity: string;
+  category: "entertainment" | "essential" | "unclear";
+  labelled_by: "llm" | "rules";
+  blocked: boolean;
+  message: string;
+}
+
+export interface TomorrowPrep {
+  day: string;
+  rest: boolean;
+  exercise: string | null;
+  cues: string[];
+  resources: { title: string; url: string }[];
+  source: string;
+  message: string;
+}
+
+export function fetchFocus(patientId: string, week?: number): Promise<FocusState> {
+  const w = typeof week === "number" ? `&week=${week}` : "";
+  return fetchJson<FocusState>(`/api/focus?patient_id=${encodeURIComponent(patientId)}${w}`);
+}
+
+export function checkActivity(patientId: string, activity: string, week?: number): Promise<FocusCheckResult> {
+  return fetchJson<FocusCheckResult>("/api/focus/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, activity, week }),
+  }, 15000);
+}
+
+export function fetchPrep(patientId: string, refresh = false): Promise<TomorrowPrep> {
+  return fetchJson<TomorrowPrep>(`/api/prep?patient_id=${encodeURIComponent(patientId)}${refresh ? "&refresh=true" : ""}`,
+    undefined, 30000);
+}
