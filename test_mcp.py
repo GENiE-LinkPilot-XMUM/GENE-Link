@@ -87,7 +87,10 @@ async def main():
         check("adherence", a and a["excuses"] == {"no_time": 1, "pain": 1}, a or err)
         rk, err = await call("at_risk_patients")
         ids = {p["patient_id"] for p in (rk or {}).get("patients", [])}
-        check("at risk: paused flagged, trained-today not", "demo" in ids and "demo2" not in ids, rk or err)
+        flags2 = {p["patient_id"]: p["flags"] for p in (rk or {}).get("patients", [])}.get("demo2", [])
+        check("at risk: paused flagged; pain report flagged as pain, not as an excuse",
+              "demo" in ids and any("reported pain" in f for f in flags2)
+              and not any("excuses" in f for f in flags2), rk or err)
         h, err = await call("patient_history", patient_id="demo", n=1000)
         check("history", h and len(h["sessions"]) == 2 and h["streak_days"] == 1 and len(h["last_7_days"]) == 7, h or err)
         d, err = await call("recent_decisions", patient_id="demo")

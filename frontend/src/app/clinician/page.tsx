@@ -45,7 +45,8 @@ export default function ClinicianPage() {
         <button type="button" onClick={load} className="kp-btn text-[13px]">Refresh</button>
       </div>
       <p className="text-[13px] text-[#86868b] m-0">
-        Patients flagged in the last 7 days: paused by guardrail, rising pain, overdue, inactive, or frequent excuses.
+        Patients flagged in the last 7 days: paused by guardrail, rising pain, pain reported instead of training,
+        overdue, inactive, or frequent excuses.
         Same data the MCP tool <code>at_risk_patients</code> returns. Simulated data only.
       </p>
 

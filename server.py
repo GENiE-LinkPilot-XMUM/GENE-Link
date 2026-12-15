@@ -526,7 +526,7 @@ def patient_week(patient_id: str, fallback: int | None = None) -> int:
 
 @app.post("/api/onboarding")
 async def onboarding(file: UploadFile = File(...), post_op_week_hint: str | None = Form(None),
-                     patient_id: str = Form("mock_user_01")):
+                     patient_id: str = Form("mock_user_01", max_length=40)):
     from pypdf import PdfReader
     raw = await file.read(5_000_001)
     if len(raw) > 5_000_000 or not raw.startswith(b"%PDF"):
@@ -745,7 +745,8 @@ def at_risk(days: int = 7) -> list[dict]:
     """Every known patient with the reasons they need attention, most flags first. Clinician triage view."""
     with db() as c:
         ids = {r[0] for q in ("select patient_id from profiles", "select patient_id from schedules",
-                              "select distinct patient_id from sessions") for r in c.execute(q)}
+                              "select distinct patient_id from sessions", "select distinct patient_id from excuses")
+               for r in c.execute(q)}
     out = []
     for pid in sorted(ids):
         flags, hist = [], history(pid, 3)
@@ -760,9 +761,14 @@ def at_risk(days: int = 7) -> list[dict]:
         if not hist or time.time() - hist[0]["ts"] > 2 * 86400:
             flags.append("no session in 2+ days")
         a = adherence(pid, days)
-        if sum(a["excuses"].values()) >= 3:
-            kinds = ", ".join(f"{k.replace('_', ' ')} x{v}" for k, v in sorted(a["excuses"].items(), key=lambda x: -x[1]))
-            flags.append(f"{sum(a['excuses'].values())} excuses in {days} days ({kinds})")
+        # a pain report is a safety signal, never an "excuse": flag it on its own, at the first one
+        pain_reports = a["excuses"].get("pain", 0)
+        if pain_reports:
+            flags.append(f"reported pain instead of training {pain_reports}x in {days} days")
+        skips = {k: v for k, v in a["excuses"].items() if k != "pain"}
+        if sum(skips.values()) >= 3:
+            kinds = ", ".join(f"{k.replace('_', ' ')} x{v}" for k, v in sorted(skips.items(), key=lambda x: -x[1]))
+            flags.append(f"{sum(skips.values())} excuses in {days} days ({kinds})")
         if flags:
             name = (load_profile(pid) or {}).get("patient_name", pid)
             out.append(dict(patient_id=pid, patient_name=name, flags=flags, adherence_pct=a["adherence_pct"],

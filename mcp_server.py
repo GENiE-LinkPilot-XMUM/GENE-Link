@@ -92,7 +92,8 @@ def adherence_report(patient_id: str, days: Annotated[int, Field(ge=1, le=90)] =
 
 @mcp.tool()
 def at_risk_patients(days: Annotated[int, Field(ge=1, le=30)] = 7) -> dict:
-    """Clinician triage: every patient needing attention (paused, pain rising, overdue, inactive, many excuses)."""
+    """Clinician triage: every patient needing attention (paused, pain rising, pain reported instead of training,
+    overdue, inactive, many excuses). Pain reports are never counted as excuses."""
     return {"patients": server.at_risk(days)}
 
 
