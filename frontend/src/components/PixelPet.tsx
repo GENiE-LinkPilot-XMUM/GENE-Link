@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { COACH_CUE_EVENT, CoachCueKey } from "@/lib/voiceCoach";
+import { COACH_CUE_EVENT, CoachCueKey, isVoiceEnabled } from "@/lib/voiceCoach";
 
 /**
  * 大肥鱼 (Big Fat Fish): an original pixel pet that mirrors every VoiceCoach cue as a mood + speech bubble,
@@ -61,7 +61,7 @@ function colorOf(ch: string, mood: Mood): string | null {
 }
 
 function say(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !isVoiceEnabled()) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "en-US";

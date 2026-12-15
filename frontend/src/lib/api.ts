@@ -37,18 +37,22 @@ export function setApiModePreference(mode: ApiModePreference): void {
   window.localStorage.setItem(MODE_STORAGE_KEY, mode);
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 4500): Promise<T> {
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 4500): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    return (await res.json()) as T;
+    return await fetch(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 4500): Promise<T> {
+  const res = await fetchWithTimeout(url, init, timeoutMs);
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
 }
 
 export async function checkBackendHealth(): Promise<boolean> {
@@ -174,14 +178,16 @@ export async function submitSessionForAnalysis(
     return runMockAgentAnalysis(payload);
   }
 
-  const send = async (body: SessionReportPayload) => {
-    const res = await fetch("/api/agent/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    return res;
-  };
+  const send = async (body: SessionReportPayload) =>
+    fetchWithTimeout(
+      "/api/agent/analyze",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      30000
+    );
 
   try {
     let res = await send(payload);
@@ -226,10 +232,14 @@ export async function uploadMedicalRecordPdf(
       formData.append("post_op_week_hint", String(weekOverride));
     }
 
-    const res = await fetch("/api/onboarding", {
-      method: "POST",
-      body: formData,
-    });
+    const res = await fetchWithTimeout(
+      "/api/onboarding",
+      {
+        method: "POST",
+        body: formData,
+      },
+      30000
+    );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const profile = (await res.json()) as PatientProfile;
     const state = loadLocalState();

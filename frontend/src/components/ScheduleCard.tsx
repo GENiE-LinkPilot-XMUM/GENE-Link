@@ -29,6 +29,7 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
   const [pain, setPain] = useState(3);
   const [reply, setReply] = useState("");
   const lastStatus = useRef<TodayStatus["status"] | null>(null);
+  const dirtyRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -38,7 +39,8 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
       lastStatus.current = t.status;
       setToday(t);
       setOffline(false);
-      if (t.schedule) {
+      // Do not clobber unsaved edits while the user is typing in the schedule inputs.
+      if (t.schedule && !dirtyRef.current) {
         setSlot(t.schedule.slot);
         setAnchor(t.schedule.anchor);
       }
@@ -50,12 +52,20 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
   useEffect(() => {
     refresh();
     const id = setInterval(refresh, 60_000);
-    return () => clearInterval(id);
+    const onModeChange = () => refresh();
+    window.addEventListener("kinepilot-mode-change", onModeChange);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("kinepilot-mode-change", onModeChange);
+    };
   }, [refresh]);
 
   const save = async () => {
     try {
-      setToday(await saveSchedule(patientId, slot, anchor.trim().slice(0, 40)));
+      const updated = await saveSchedule(patientId, slot, anchor.trim().slice(0, 40));
+      dirtyRef.current = false;
+      setToday(updated);
+      setOffline(false);
       setReply(`Locked in: every day at ${slot}${anchor ? `, ${anchor}` : ""}.`);
       window.dispatchEvent(new Event("kp:focus-changed"));
     } catch {
@@ -69,6 +79,7 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
       setReply(r.message);
       emitCoachCue("agent", r.message, r.safety_alert);
       window.dispatchEvent(new Event("kp:focus-changed")); // Focus Lock card re-reads its state
+      await refresh();
     } catch {
       setReply("Could not reach the backend.");
     }
@@ -102,10 +113,10 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <label className="flex items-center gap-1">
           At
-          <input type="time" value={slot} onChange={(e) => setSlot(e.target.value)}
+          <input type="time" value={slot} onChange={(e) => { dirtyRef.current = true; setSlot(e.target.value); }}
             className="border rounded px-1 py-0.5" aria-label="Daily training time" />
         </label>
-        <input value={anchor} maxLength={40} onChange={(e) => setAnchor(e.target.value)}
+        <input value={anchor} maxLength={40} onChange={(e) => { dirtyRef.current = true; setAnchor(e.target.value); }}
           placeholder="after dinner" className="border rounded px-1 py-0.5 flex-1 min-w-[110px]"
           aria-label="Habit it follows" />
         <button type="button" onClick={save} className="kp-btn px-2 py-0.5 rounded border">Save</button>

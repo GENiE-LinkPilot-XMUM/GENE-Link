@@ -9,8 +9,9 @@ interface Props {
   /** Phase-normalised trace of the most recent rep, drawn over the reference curve. */
   lastTrace?: RepTracePoint[] | null;
   refMode: boolean;
-  /** True while the user is on the synthetic pose source, where recording a reference makes no sense. */
+  /** True while recording or when no real frame source (camera / preset) is active. */
   referenceDisabled?: boolean;
+  referenceDisabledReason?: string;
   onRecordReference: () => void;
   onCancelReference: () => void;
 }
@@ -87,6 +88,7 @@ export function ReferenceMatchCard({
   lastTrace,
   refMode,
   referenceDisabled,
+  referenceDisabledReason,
   onRecordReference,
   onCancelReference,
 }: Props) {
@@ -127,7 +129,7 @@ export function ReferenceMatchCard({
           </button>
           {referenceDisabled && (
             <p className="text-[11px] text-[#86868b] m-0">
-              Unavailable in Simulated Pose — record from the camera or a preset video.
+              {referenceDisabledReason ?? "Unavailable in Simulated Pose — record from the camera or a preset video."}
             </p>
           )}
         </>

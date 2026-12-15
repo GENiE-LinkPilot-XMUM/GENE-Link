@@ -6,7 +6,7 @@ import { ExerciseFSM, FaultReason, SessionCounters } from "@/lib/exerciseFsm";
 import { OneEuroFilter } from "@/lib/oneEuroFilter";
 import { BiomechanicsFrame, extractBiomechanics, Point2D } from "@/lib/poseMath";
 import { CameraView, ErrorKeyframe, ExerciseId, RepCapture, TargetSide } from "@/lib/types";
-import { VoiceCoach } from "@/lib/voiceCoach";
+import { isVoiceEnabled, VOICE_MUTE_EVENT, VoiceCoach } from "@/lib/voiceCoach";
 
 export type VideoSourceMode = "camera" | "preset" | "synthetic";
 
@@ -164,6 +164,7 @@ export function RehabCameraCanvas({
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const landmarkerRef = useRef<any>(null);
+  const landmarkerStartedRef = useRef(false);
   const fsmRef = useRef<ExerciseFSM>(new ExerciseFSM({ exercise, capAngleDeg, view }));
   const voiceRef = useRef<VoiceCoach>(new VoiceCoach());
   const filtersRef = useRef({
@@ -178,12 +179,18 @@ export function RehabCameraCanvas({
   const lastFrameTimeRef = useRef(0);
   const syntheticClockRef = useRef(0);
   const uiThrottleRef = useRef(0);
+  const lastTelemetrySigRef = useRef("");
 
   const reportStatus = useCallback((msg: string) => {
     propsRef.current.onStatusChange?.(msg);
   }, []);
 
-  const changeSourceMode = (mode: VideoSourceMode) => {
+  const changeSourceMode = (mode: VideoSourceMode, keepLocalVideo = false) => {
+    if (mode === "preset" && !keepLocalVideo && localObjectUrlRef.current) {
+      URL.revokeObjectURL(localObjectUrlRef.current);
+      localObjectUrlRef.current = null;
+      setLocalVideoName(null);
+    }
     setSourceMode(mode);
     onSourceModeChange?.(mode);
   };
@@ -206,6 +213,7 @@ export function RehabCameraCanvas({
     repIndexRef.current = 0;
     prevPhaseRef.current = "idle";
     lastLandmarksRef.current = null;
+    lastTelemetrySigRef.current = "";
     setLiveBadge(DEFAULT_TELEMETRY);
     propsRef.current.onTelemetry(DEFAULT_TELEMETRY);
   }, [sessionResetToken]);
@@ -218,14 +226,26 @@ export function RehabCameraCanvas({
     }
   }, [isRecording]);
 
+  useEffect(() => {
+    setVoiceEnabled(isVoiceEnabled());
+    const onMuteChange = () => setVoiceEnabled(isVoiceEnabled());
+    window.addEventListener(VOICE_MUTE_EVENT, onMuteChange);
+    return () => window.removeEventListener(VOICE_MUTE_EVENT, onMuteChange);
+  }, []);
+
   const toggleVoice = () => {
     const next = !voiceEnabled;
     setVoiceEnabled(next);
     voiceRef.current.setEnabled(next);
   };
 
-  // Offline MediaPipe Pose Landmarker initialization (/vendor/wasm + /vendor/pose_landmarker_lite.task)
+  // Lazy offline MediaPipe Pose Landmarker initialization (/vendor/wasm + full/lite model)
+  // Only loads when a real camera or video source is actually requested (keeps /train first load & synthetic mode light).
+  const needsMediaPipe = (sourceMode === "camera" && cameraOn) || (sourceMode === "preset" && !presetMissing);
+
   useEffect(() => {
+    if (!needsMediaPipe || landmarkerRef.current || landmarkerStartedRef.current) return;
+    landmarkerStartedRef.current = true;
     let cancelled = false;
     reportStatus("Loading offline MediaPipe 3D pose model...");
     async function initMediaPipe() {
@@ -262,15 +282,17 @@ export function RehabCameraCanvas({
           if (landmarker) break;
         }
         if (!landmarker) throw new Error("no pose model could be loaded");
-        setModelLabel(usedModel);
 
         if (cancelled) {
           landmarker.close();
+          landmarkerStartedRef.current = false;
           return;
         }
+        setModelLabel(usedModel);
         landmarkerRef.current = landmarker;
         reportStatus("Pose model ready.");
       } catch (err) {
+        landmarkerStartedRef.current = false;
         if (!cancelled) {
           reportStatus(
             `Model init failed (${err instanceof Error ? err.message : "error"}). Switch to Simulated mode if needed.`
@@ -282,6 +304,11 @@ export function RehabCameraCanvas({
     initMediaPipe();
     return () => {
       cancelled = true;
+    };
+  }, [needsMediaPipe, reportStatus]);
+
+  useEffect(() => {
+    return () => {
       if (landmarkerRef.current) {
         try {
           landmarkerRef.current.close();
@@ -290,8 +317,9 @@ export function RehabCameraCanvas({
         }
         landmarkerRef.current = null;
       }
+      landmarkerStartedRef.current = false;
     };
-  }, [reportStatus]);
+  }, []);
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -299,6 +327,10 @@ export function RehabCameraCanvas({
       streamRef.current = null;
     }
   }, []);
+
+  // Only depend on the preset clip path when actually in preset mode without a local file,
+  // so changing exercise while using Live Camera never tears down or restarts the camera stream.
+  const activePresetPath = sourceMode === "preset" && !localVideoName ? EXERCISES[exercise].presetVideoPath : null;
 
   useEffect(() => {
     let active = true;
@@ -359,7 +391,7 @@ export function RehabCameraCanvas({
       }
 
       if (sourceMode === "preset") {
-        const src = localObjectUrlRef.current || EXERCISES[exercise].presetVideoPath;
+        const src = localObjectUrlRef.current || activePresetPath || "";
         video.src = src;
         video.loop = true;
         video.muted = true;
@@ -370,14 +402,14 @@ export function RehabCameraCanvas({
           reportStatus(
             localVideoName
               ? `Playing local video: ${localVideoName}`
-              : `Playing preset video: ${EXERCISES[exercise].presetVideoPath}`
+              : `Playing preset video: ${activePresetPath}`
           );
         } catch {
           propsRef.current.onSourceReady?.(false);
           if (active) {
             setPresetMissing(true);
             reportStatus(
-              `Preset file not found (${EXERCISES[exercise].presetVideoPath}). Load a local MP4 or switch to Simulated Pose.`
+              `Preset file not found (${activePresetPath ?? localVideoName ?? "video"}). Load a local MP4 or switch to Simulated Pose.`
             );
           }
         }
@@ -389,7 +421,7 @@ export function RehabCameraCanvas({
       active = false;
       stopCameraStream();
     };
-  }, [sourceMode, cameraOn, exercise, localVideoName, stopCameraStream, reportStatus]);
+  }, [sourceMode, cameraOn, activePresetPath, localVideoName, stopCameraStream, reportStatus]);
 
   useEffect(() => {
     return () => {
@@ -399,12 +431,13 @@ export function RehabCameraCanvas({
 
   const handleLoadLocalVideo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     if (localObjectUrlRef.current) URL.revokeObjectURL(localObjectUrlRef.current);
     localObjectUrlRef.current = URL.createObjectURL(file);
     setLocalVideoName(file.name);
     setPresetMissing(false);
-    changeSourceMode("preset");
+    changeSourceMode("preset", true);
   };
 
   const captureAnnotatedKeyframe = useCallback((reason: FaultReason, angleDeg: number) => {
@@ -445,7 +478,26 @@ export function RehabCameraCanvas({
     });
   }, []);
 
+  const loopActive =
+    !frozen &&
+    (sourceMode === "synthetic" ||
+      (sourceMode === "camera" && cameraOn) ||
+      (sourceMode === "preset" && !presetMissing));
+
   useEffect(() => {
+    if (!loopActive) {
+      lastFrameTimeRef.current = 0;
+      // Clear canvas once when camera is turned off; keep frozen frame intact when frozen for MAE check.
+      if (!frozen && sourceMode === "camera" && !cameraOn && canvasRef.current) {
+        const ctx = canvasRef.current.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#0b0b0c";
+          ctx.fillRect(0, 0, canvasRef.current.width || 640, canvasRef.current.height || 480);
+        }
+      }
+      return;
+    }
+
     let rafId = 0;
 
     const drawOverlay = (
@@ -705,7 +757,16 @@ export function RehabCameraCanvas({
           }
 
           // drop non-finite frames: one NaN would stick in the One-Euro filter state and freeze rep counting
-          if (bio && ![bio.kneeFlexionDeg, bio.slrElevationDeg, bio.valgusRatio].every(Number.isFinite)) {
+          if (
+            bio &&
+            ![
+              bio.kneeFlexionDeg,
+              bio.slrElevationDeg,
+              bio.kneeFlexion2DDeg,
+              bio.slrElevation2DDeg,
+              bio.valgusRatio,
+            ].every(Number.isFinite)
+          ) {
             bio = null;
           }
           if (bio) {
@@ -787,31 +848,50 @@ export function RehabCameraCanvas({
             }
             prevPhaseRef.current = stepRes.phase;
 
-            if (nowMs - uiThrottleRef.current > 65 || stepRes.repCompleted || stepRes.newFaultEvent) {
+            if (nowMs - uiThrottleRef.current > 100 || stepRes.repCompleted || stepRes.newFaultEvent) {
               uiThrottleRef.current = nowMs;
-              const telemetry: LiveTelemetry = {
-                primaryAngleDeg: stepRes.primaryAngleDeg,
-                rawPrimaryAngleDeg: rawPrimary,
-                secondaryValue: stepRes.secondaryValue,
-                kneeFlexionDeg: smoothKnee,
-                slrElevationDeg: smoothSlr,
-                valgusRatio: smoothValgus,
-                phase: stepRes.phase,
-                isFault: stepRes.isFault,
-                activeFaults: stepRes.activeFaults,
-                cueText: stepRes.cueText,
-                usedWorldLandmarks: bio.usedWorldLandmarks,
-                landmarkCount: lastLandmarksRef.current?.length ?? 0,
-                angleSource: use2D ? "2D" : "3D",
-                confidence: bio.confidence,
-                detectedSide: bio.side,
-                counters: {
-                  ...fsmRef.current.counters,
-                  holdsSec: [...fsmRef.current.counters.holdsSec],
-                },
-              };
-              setLiveBadge(telemetry);
-              p.onTelemetry(telemetry);
+              const c = fsmRef.current.counters;
+              const sig = [
+                stepRes.primaryAngleDeg.toFixed(1),
+                rawPrimary.toFixed(1),
+                c.reps,
+                Math.round(c.maxPrimaryAngle),
+                c.valgusEvents,
+                c.extensionLagEvents,
+                c.overLimitEvents,
+                stepRes.isFault ? 1 : 0,
+                stepRes.phase,
+                lastLandmarksRef.current?.length ?? 0,
+                use2D ? "2D" : "3D",
+                bio.side,
+              ].join("|");
+
+              if (sig !== lastTelemetrySigRef.current || stepRes.repCompleted || stepRes.newFaultEvent) {
+                lastTelemetrySigRef.current = sig;
+                const telemetry: LiveTelemetry = {
+                  primaryAngleDeg: stepRes.primaryAngleDeg,
+                  rawPrimaryAngleDeg: rawPrimary,
+                  secondaryValue: stepRes.secondaryValue,
+                  kneeFlexionDeg: smoothKnee,
+                  slrElevationDeg: smoothSlr,
+                  valgusRatio: smoothValgus,
+                  phase: stepRes.phase,
+                  isFault: stepRes.isFault,
+                  activeFaults: stepRes.activeFaults,
+                  cueText: stepRes.cueText,
+                  usedWorldLandmarks: bio.usedWorldLandmarks,
+                  landmarkCount: lastLandmarksRef.current?.length ?? 0,
+                  angleSource: use2D ? "2D" : "3D",
+                  confidence: bio.confidence,
+                  detectedSide: bio.side,
+                  counters: {
+                    ...c,
+                    holdsSec: [...c.holdsSec],
+                  },
+                };
+                setLiveBadge(telemetry);
+                p.onTelemetry(telemetry);
+              }
             }
           }
         }
@@ -822,7 +902,7 @@ export function RehabCameraCanvas({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [captureAnnotatedKeyframe]);
+  }, [captureAnnotatedKeyframe, loopActive, frozen, sourceMode, cameraOn]);
 
   return (
     <div className="space-y-2.5">
@@ -981,8 +1061,8 @@ export function RehabCameraCanvas({
       {frozen && (
         <div className="kp-card p-3 border-l-4 border-[#d97706] text-[13px] flex flex-wrap items-center justify-between gap-2">
           <span>
-            <b>Frozen for Goniometer MAE Check:</b> Filtered 3D ={" "}
-            <b>{liveBadge.primaryAngleDeg.toFixed(1)}°</b> · Raw 3D ={" "}
+            <b>Frozen for Goniometer MAE Check:</b> Filtered {liveBadge.angleSource} ={" "}
+            <b>{liveBadge.primaryAngleDeg.toFixed(1)}°</b> · Raw {liveBadge.angleSource} ={" "}
             {liveBadge.rawPrimaryAngleDeg.toFixed(1)}°
           </span>
           <span className="text-[#86868b]">Compare against smartphone goniometer reading</span>
