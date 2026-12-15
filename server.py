@@ -386,8 +386,12 @@ def get_plan(week: int = 0):
     return phase(max(0, min(week, 52)))
 
 
+def mini_reps(target: int) -> int:
+    return min(target, max(4, target // 2))  # mini session after an excuse: 1 set, about half the reps
+
+
 @app.get("/api/next")
-def next_plan(patient_id: str = "mock_user_01", week: int = 0):
+def next_plan(patient_id: str = "mock_user_01", week: int = 0, mini: bool = False):
     """What the patient should load for the next session: the agent's last final plan, re-bounded by week."""
     week = max(0, min(week, 52))
     p = phase(week)
@@ -395,14 +399,30 @@ def next_plan(patient_id: str = "mock_user_01", week: int = 0):
         row = c.execute("select ts,final from decisions where patient_id=? order by ts desc limit 1",
                         (patient_id,)).fetchone()
     if not row:
-        return dict(source="default", exercise="mini_squat", max_flexion_deg=p["max_flexion_deg"],
-                    target_reps=p["target_reps"], action="start", question="")
-    f = json.loads(row[1])
-    ex = LEGACY.get(f["next_exercise"], f["next_exercise"])
-    ex = ex if EXERCISES[ex]["min_week"] <= week else "mini_squat"
-    return dict(source="agent", ts=row[0], exercise=ex, action=f["next_session_action"],
-                max_flexion_deg=min(f["updated_max_flexion"], p["max_flexion_deg"]),
-                target_reps=min(f["updated_target_reps"], MAX_REPS), question=f.get("question", ""))
+        out = dict(source="default", exercise="mini_squat", max_flexion_deg=p["max_flexion_deg"],
+                   target_reps=p["target_reps"], action="start", question="")
+    else:
+        f = json.loads(row[1])
+        ex = LEGACY.get(f["next_exercise"], f["next_exercise"])
+        ex = ex if EXERCISES[ex]["min_week"] <= week else "mini_squat"
+        out = dict(source="agent", ts=row[0], exercise=ex, action=f["next_session_action"],
+                   max_flexion_deg=min(f["updated_max_flexion"], p["max_flexion_deg"]),
+                   target_reps=min(f["updated_target_reps"], MAX_REPS), question=f.get("question", ""))
+    if mini and out["action"] != "pause" and today_mini(patient_id):
+        out.update(target_reps=mini_reps(out["target_reps"]), mini=True)
+    return out
+
+
+def today_mini(patient_id: str) -> bool:
+    """A 'no time' / 'too tired' excuse today, and no session since: the Train page loads the mini session."""
+    start = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
+    with db() as c:
+        exc = c.execute("select max(ts) from excuses where patient_id=? and ts>=? and kind not in ('pain','forgot')",
+                        (patient_id, start)).fetchone()[0]
+        if exc is None:
+            return False
+        done = c.execute("select 1 from sessions where patient_id=? and ts>?", (patient_id, exc)).fetchone()
+    return done is None
 
 
 LABELS = {"correct", "valgus", "too_fast", "too_shallow"}
@@ -791,7 +811,7 @@ def handle_excuse(patient_id: str, kind: str, pain_score: int | None = None,
         return dict(action="start_now", safety_alert=False, plan=dict(plan, sets=2), minutes=st["minutes"],
                     message=f"No problem. Start now: {plan['target_reps']} reps x 2 sets, knee <= "
                             f"{plan['max_flexion_deg']} deg, about {st['minutes']} min.")
-    reps = min(plan["target_reps"], max(3, plan["target_reps"] // 2))  # mini session: 1 set, half reps
+    reps = mini_reps(plan["target_reps"])
     mins = session_minutes(reps, 1)
     return dict(action="mini", safety_alert=False, minutes=mins, plan=dict(plan, sets=1, target_reps=reps),
                 message=f"Just {mins} minutes: 1 set of {reps} {plan['exercise'].replace('_', ' ')}, knee <= "
