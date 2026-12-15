@@ -125,6 +125,11 @@ export function StreakCard({ patientId, streakDays, weeklyGoalDays, calendar }: 
               {nudgeResult.recipient}
             </div>
             <p className="m-0">{nudgeResult.message}</p>
+            {nudgeResult.delivered === false && (
+              <p className="m-0 mt-1 text-[#b45309]">
+                Not delivered: {nudgeResult.detail ?? "no channel configured"}.
+              </p>
+            )}
           </div>
         )}
       </div>

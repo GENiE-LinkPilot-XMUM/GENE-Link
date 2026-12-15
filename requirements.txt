@@ -1,0 +1,10 @@
+# KinePilot backend requirements (Python 3.10+; tested on 3.12)
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.6
+python-multipart>=0.0.9   # multipart upload for /api/onboarding
+pypdf>=4.2                # discharge-summary text extraction
+google-genai>=1.0         # optional: agent + onboarding extraction (needs GEMINI_API_KEY)
+httpx>=0.27               # only needed by tests.py (FastAPI TestClient)
+mcp>=1.0                  # mcp_server.py (Claude Desktop / Claude Code tools)
+reportlab>=4.0            # samples/make_discharge_pdfs.py (simulated PDFs)

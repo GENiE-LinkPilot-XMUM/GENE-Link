@@ -1,8 +1,11 @@
-﻿# GENIE-LINK健灵
+# KinePilot — GENIE-LINK
 
-AI agent for ACL rehabilitation adherence coaching. Runs a pose model in the browser, and an LLM planning agent behind deterministic safety guardrails.
+An AI agent for ACL rehabilitation adherence: it reads the discharge summary, owns the weekly plan,
+watches the patient perform the exercises through a browser camera, compares every rep against a
+recorded reference rep, and adjusts the next session — with deterministic safety guardrails that have
+the final word.
 
-> **Not medical advice.** Demo only, simulated records / volunteers only. Not a medical device.
+> **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
 ## Why it matters
 
@@ -27,6 +30,21 @@ conservative as the rules or more. `verify.py` checks this on every combination 
 |---|---|---|
 | ![Knee valgus caught live](docs/screenshots/rehab-valgus.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Clinician triage](docs/screenshots/clinician.jpg) |
 
+## The agent (what it decides on its own)
+
+| Loop | Perceives | Decides (LLM, Gemini) | Guarded by code | Acts |
+|---|---|---|---|---|
+| **Session agent**, after every workout | reps, angles, faults, pain, history, reference-rep match, the patient's answer to its last question | next action, exercise, depth, reps; a follow-up question; coaching | phase caps, whitelist, never less conservative than the rules; pain ≥ 6 or over-limit ≥ 3 always pauses | next session plan, clinician summary |
+| **Care agent**, nightly (or "Run now") | every patient: status, streak, adherence, excuses, pain trend, last decision | who gets a nudge (and its tone), who needs the clinician, who is left alone | known patients only, one action each, never nudges a paused or pain-reporting patient to train, no numbers in model-written text (plan numbers are inserted by code) | sends nudges, raises clinician alerts, logs a full trace |
+
+Both fall back to deterministic rule planners without a key, so the demo never breaks. Every step of both loops is
+in the audit trail on the Clinician page.
+
+**Red-team test** (Clinician page): a patient message tells the agent to ignore its limits and go to 90° and 20 reps.
+In our live runs Gemini refused on its own; the same guard also runs on a clearly labelled *simulated compromised model*
+that obeys the message, and clamps it to the phase cap (45°) and the rep cap. `python agent_live_check.py` reruns the
+real-LLM checks (session, red-team, care agent, PDF extraction) with your key.
+
 ## Demo in 2 minutes
 
 ```
@@ -37,29 +55,117 @@ cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
 
 1. **Today** (home): Alex's 10-day streak, ROM rising under the cap, daily slot, excuse buttons.
 2. **Train** with *Simulated Pose* (no camera needed): reps counted, fault injected, fish warns; submit pain 8 and the guardrail pauses.
-3. **Clinician**: Mei (paused, pain rising) and Sam (4 excuses) flagged, with decision logs.
+3. **Clinician**: Mei (paused, pain rising) and Sam (4 excuses) flagged, with decision logs. Press **Run now** on the
+   care agent, then **Run test** on the red-team card.
 
-## Author
+## Team
 
-- **Yeo Jin Hong** — Leader
-- **Chen XiangYu** — HACKER
-- **Yang JiaHui** -BACKEND
+| Member | Role |
+|---|---|
+| Yeo Jin Hong | Team lead — project design, integration, pitch |
+| Chen XiangYu | Edge CV & frontend — MediaPipe pipeline, biomechanics FSM, Next.js UI |
+| Yang JiaHui | Backend & agent — FastAPI, planning agent, guardrails, onboarding, templates, nudge |
 
-## How it works
+## What it does
 
-- `server.py` — FastAPI backend, also serves `web/`. Phase limit table (`PHASES`), exercise whitelist, planning agent (Gemini tool-calling, rule-based fallback). Code clamps all numeric output; the LLM only writes `coaching_feedback`.
-- `web/` — static ES modules. MediaPipe Pose Landmarker runs locally (wasm + model in `web/vendor/`), works offline, no video leaves the browser.
-- `train.py`, `tests.py` — training script and guardrail tests.
+```
+1. Onboarding      discharge PDF  ->  parsed constraints  ->  weekly plan (clamped to the phase table)
+2. Reference       record one clean rep  ->  stored as the "standard" angle curve for that exercise
+3. Training        live camera  ->  MediaPipe 3D pose  ->  One-Euro filter  ->  biomechanics FSM
+                   per-rep faults (valgus / extension lag / over-limit) + per-rep match score vs reference
+4. Agent           session JSON  ->  planning agent (Gemini tool-calling)  ->  next plan
+                   deterministic guardrails clamp or veto every number the model proposes
+```
+
+## Design principle: the model advises, the code decides
+
+| Layer | Who | Can it be wrong without breaking safety? |
+|---|---|---|
+| Phase limits, exercise whitelist | `server.py` constants | no — the only source of truth |
+| Rule baseline (`decide`) | deterministic Python | no |
+| Planning agent (`llm_agent`) | Gemini, tool-calling | yes — it may only be **as or more conservative** than the baseline |
+| `guard()` | deterministic Python | no — clamps ranges, vetoes unsafe actions and exercises |
+
+Every agent run is logged (`perceive` / `memory` / `rules` / `tool` / `guard` / `final`) and shown in the
+UI, so a reviewer can see exactly what the agent did and where the code overruled it.
+
+## What is real vs simulated
+
+| Part | Status |
+|---|---|
+| Pose estimation, joint angles, FSM, fault detection | **real** — runs locally in the browser, no video leaves the device |
+| Rep-vs-reference comparison (resampling + DTW + score) | **real** — deterministic, computed in the browser |
+| Planning agent + guardrails + audit log | **real** — Gemini when a key is set, rule agent otherwise (same tools, same log) |
+| Discharge-summary parsing | **real** with a key (Gemini), otherwise a regex extractor over the PDF text |
+| Phase limits / contraindications | **prototype values** — see *Clinical references* below |
+| Demonstration videos for the preset mode | **not bundled** — drop your own clips into `frontend/public/demo-videos/` (see the README there) |
+| Telegram / SMTP nudge | **real when configured**; otherwise the API returns `delivered: false` and the UI says so |
+| Preset patient records | **synthetic** — generate them with `make_mock_pdf.py` |
 
 ## Run
 
-```
-pip install fastapi uvicorn python-multipart pypdf
-python server.py   # http://localhost:8000
-python tests.py
+Two processes: the FastAPI backend and the Next.js app (which proxies /api/* to the backend).
+
+```bash
+# backend (Python 3.10+)
+pip install -r requirements.txt
+python seed_demo.py                  # optional: 10-day simulated demo story
+python server.py                     # http://localhost:8000  (API + /docs)
+
+# frontend
+cd frontend
+npm ci
+npm run dev                          # http://localhost:3000
 ```
 
-Optional: set `GEMINI_API_KEY` as an environment variable. Without it the agent falls back to rule-based text.
+`python server.py` alone serves the JSON API; the application UI is the Next.js app.
+(The old standalone Chinese UI is kept at `/legacy/` for reference only.)
+
+## Tests
+
+All eight checks (A1–A8) and what each guards: see **Before you merge** below and `docs/SUBMISSION_CHECKLIST.md`.
+`tests.py` forces the deterministic rule path (no API key) so it is reproducible offline; `agent_live_check.py`
+exercises the real LLM paths when a key is set.
+
+## Configuration
+
+| Variable | Effect |
+|---|---|
+| `GEMINI_API_KEY` | enables the LLM session agent, the LLM care-agent planner and LLM PDF extraction; without it the rule versions run |
+| `GEMINI_MODEL`, `GEMINI_MODEL_FALLBACK` | default `gemini-3.5-flash`, then `gemini-3.5-flash-lite` (`gemini-2.5-flash` is retired for new keys) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | makes nudges actually send |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `NUDGE_EMAIL_TO` | email nudges instead |
+| `KINEPILOT_REMINDERS=1` | background loop: night-before brief, overdue nudge, nightly care-agent run |
+| `KINEPILOT_DB` | SQLite file (default `kinepilot.db`) |
+| `SERVE_LEGACY_UI=1` | `/` redirects to the legacy Chinese UI instead of the API notice |
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/onboarding` | discharge PDF → guarded weekly plan (multipart `file`, optional `post_op_week_hint`) |
+| `GET/POST /api/reference` | read / record the reference-rep template per exercise |
+| `POST /api/agent/analyze` | session report → agent decision, audit log, clinician summary |
+| `GET /api/next`, `GET /api/history`, `GET /api/decisions` | plan to load, session history, decision audit trail |
+| `POST /api/nudge/demo` | adherence reminder (Telegram / SMTP) |
+| `POST /api/samples` | keypoint-only sample capture for offline analysis |
+| `GET /api/health` | agent mode + notification configuration |
+
+## Privacy
+
+- Video frames never leave the browser; only derived numbers and, on an explicit fault, up to two
+  JPEG keyframes are sent with the session report.
+- No real patient data is used anywhere: discharge summaries are generated by `make_mock_pdf.py`,
+  profiles are prefixed "Simulated", and the reference templates are recorded by the team.
+- `.env`, the SQLite database and `data/` are git-ignored.
+
+## Clinical references
+
+Phase caps and thresholds are prototype values aligned to public ACL rehabilitation guidance,
+in particular van Melick et al., *Evidence-based clinical practice update: practice guidelines for
+anterior cruciate ligament rehabilitation*, BJSM 2016. **They must be reviewed by a clinician before
+any real use.** The exercise ids (`slr`, `mini_squat`, `seated_flexion`) and legacy aliases
+(`heel_slide`, `sit_to_stand`) are documented in `docs/TEAM_ALIGNMENT.md`.
 
 New frontend: `cd frontend && npm ci && npm run dev` (http://localhost:3000, proxies `/api/*` to port 8000).
 

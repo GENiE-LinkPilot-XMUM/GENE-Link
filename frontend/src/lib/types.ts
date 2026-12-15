@@ -41,6 +41,8 @@ export interface PatientProfile {
   clinician_notes: string;
   weekly_plan: WeeklyPlanItem[];
   source_document?: string;
+  /** Which extraction layer produced this plan: llm -> regex -> week hint. */
+  parser?: "llm" | "regex" | "hint";
 }
 
 export interface WeeklyPlanItem {
@@ -84,6 +86,49 @@ export interface SessionReportPayload {
   pain_score: number;
   error_keyframes: string[];
   last_answer: string;
+  /** Reference-template flow score, filled by the frontend when a reference rep exists. */
+  template_score?: number;
+  template_worst_phase_pct?: number;
+  template_delta_deg?: number;
+  template_reps?: number;
+}
+
+/** A single point of a rep, phase normalised to 0..1 and angle in degrees. */
+export interface RepTracePoint {
+  phase: number;
+  angle: number;
+}
+
+/** One completed rep captured from the live loop, ready for template scoring. */
+export interface RepCapture {
+  index: number;
+  durationSec: number;
+  peak: number;
+  trace: RepTracePoint[];
+}
+
+/** The recorded "standard" a session is compared against. */
+export interface ReferenceTemplate {
+  source?: "reference" | "none";
+  id?: number;
+  created_at?: number;
+  exercise: ExerciseId;
+  view: CameraView;
+  label: string;
+  points: Array<[number, number]>;
+  peak: number;
+  duration_sec: number;
+}
+
+/** Result of comparing one rep against the reference template. */
+export interface TemplateMatch {
+  score: number;
+  maeDeg: number;
+  /** Signed amplitude difference at the peak of the movement, in degrees. */
+  peakGapDeg: number;
+  worstPhasePct: number;
+  worstDeltaDeg: number;
+  durationRatio: number;
 }
 
 export interface AgentLogEntry {
@@ -162,4 +207,6 @@ export interface NudgeDemoResponse {
   recipient: string;
   message: string;
   sent_at: string;
+  delivered?: boolean;
+  detail?: string;
 }

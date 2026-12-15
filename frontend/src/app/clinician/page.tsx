@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AgentConsole } from "@/components/AgentConsole";
 import { fetchDecisions, fetchTriage, TriagePatient } from "@/lib/api";
 import { DecisionRecord } from "@/lib/types";
 
@@ -51,6 +52,10 @@ export default function ClinicianPage() {
       </p>
 
       {error && <div className="kp-card p-4 text-[13px]">Backend offline. Start it with <code>python server.py</code>.</div>}
+
+      {!error && <AgentConsole onRan={load} />}
+
+      <h2 className="text-[16px] font-semibold m-0 pt-2">Patients who need attention</h2>
       {patients && patients.length === 0 && (
         <div className="kp-card p-4 text-[13px]">No patient needs attention right now.</div>
       )}

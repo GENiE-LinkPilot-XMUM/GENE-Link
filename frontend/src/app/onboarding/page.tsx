@@ -30,6 +30,7 @@ export default function OnboardingPage() {
   const [profile, setProfile] = useState<PatientProfile | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sourceTag, setSourceTag] = useState<"live" | "mock" | null>(null);
+  const [parserTag, setParserTag] = useState<string | null>(null);
   const [selectedFileName, setSelectedFileName] = useState("");
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export default function OnboardingPage() {
       const res = await uploadMedicalRecordPdf(file, weekHint);
       setProfile(res.profile);
       setSourceTag(res.source);
+      setParserTag(res.parser);
     } finally {
       setUploading(false);
     }
@@ -132,7 +134,7 @@ export default function OnboardingPage() {
           <div>
             <div className="text-[12px] text-[#86868b]">
               Active Guarded Profile
-              {sourceTag ? ` · parser=${sourceTag}` : ""}
+              {sourceTag ? ` · parsed ${sourceTag === "live" ? "server-side" : "offline"}${parserTag ? ` (${parserTag})` : ""}` : ""}
             </div>
             <h2 className="text-[18px] font-bold m-0 mt-0.5">{profile.patient_name}</h2>
           </div>

@@ -54,6 +54,20 @@ for week, pain, over, valgus, lag, done, target, cap in itertools.product(
         bad(f"V1 alert flag: {d}")
 print(f"V1 rule baseline: {n} cases")
 
+# ---- V1b reference-template score (PR #2): only ever more conservative, never outranks a safety pause ----
+n = 0
+for week, pain, over, valgus, done, score, treps in itertools.product(
+        (0, 2, 4, 6, 9), range(11), (0, 2, 3), (0, 3), (5, 10), (None, 0.0, 30.0, 59.9, 60.0, 100.0), (0, 1, 5)):
+    kw = dict(week=week, pain_score=pain, over_limit_events=over, knee_valgus_events=valgus, completed_reps=done)
+    plain = server.decide(report(**kw))
+    with_t = server.decide(report(**kw, template_score=score, template_reps=treps))
+    n += 1
+    if RANK[with_t["next_session_action"]] < RANK[plain["next_session_action"]]:
+        bad(f"V1b template made it less conservative: {kw} score={score} -> {with_t}")
+    if (pain >= 6 or over >= 3) != (with_t["next_session_action"] == "pause"):
+        bad(f"V1b pause rule broken with template: {kw} score={score}")
+print(f"V1b template score: {n} cases")
+
 # ---- V2 guard vs adversarial LLM proposals: agent may never be less conservative than rules ----
 actions = ("progress", "downgrade", "pause", "banana", None)
 flexes = (-10, 0, 19, 20, 45, 90, 999, "x", None)

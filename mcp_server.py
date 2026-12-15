@@ -91,6 +91,14 @@ def adherence_report(patient_id: str, days: Annotated[int, Field(ge=1, le=90)] =
 
 
 @mcp.tool()
+def run_care_agent() -> dict:
+    """Run the care agent once now: it reviews every patient, plans nudges and clinician alerts (LLM when a key
+    is set, rules otherwise), the guard vetoes unsafe or numeric patient text, then it acts. Returns actions + trace."""
+    run = server.care_agent_run(kind="mcp")
+    return {"mode": run["mode"], "actions": run["actions"], "trace": run["log"]}
+
+
+@mcp.tool()
 def at_risk_patients(days: Annotated[int, Field(ge=1, le=30)] = 7) -> dict:
     """Clinician triage: every patient needing attention (paused, pain rising, pain reported instead of training,
     overdue, inactive, many excuses). Pain reports are never counted as excuses."""
