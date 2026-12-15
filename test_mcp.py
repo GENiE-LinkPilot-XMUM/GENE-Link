@@ -32,7 +32,7 @@ async def main():
         tools = {t.name: t for t in (await s.list_tools()).tools}
         want = {"phase_limits", "list_exercises", "analyze_session", "today_plan", "patient_history",
                 "recent_decisions", "onboard_from_pdf", "send_reminder", "set_schedule", "log_excuse",
-                "night_brief", "adherence_report", "at_risk_patients"}
+                "night_brief", "adherence_report", "at_risk_patients", "run_care_agent"}
         check("tool list", want == set(tools), sorted(tools))
         for t in tools.values():
             check(f"{t.name} has description", len(t.description or "") > 20)
@@ -91,6 +91,10 @@ async def main():
         check("at risk: paused flagged; pain report flagged as pain, not as an excuse",
               "demo" in ids and any("reported pain" in f for f in flags2)
               and not any("excuses" in f for f in flags2), rk or err)
+        ca, err = await call("run_care_agent")
+        nudged = {a["patient_id"] for a in (ca or {}).get("actions", []) if a["type"] == "nudge"}
+        check("care agent over MCP: runs, never nudges the paused patient",
+              ca and ca["mode"] == "rules" and ca["trace"][-1]["kind"] == "final" and "demo" not in nudged, ca or err)
         h, err = await call("patient_history", patient_id="demo", n=1000)
         check("history", h and len(h["sessions"]) == 2 and h["streak_days"] == 1 and len(h["last_7_days"]) == 7, h or err)
         d, err = await call("recent_decisions", patient_id="demo")

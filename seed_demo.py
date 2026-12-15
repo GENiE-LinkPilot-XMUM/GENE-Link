@@ -8,7 +8,6 @@ import datetime as dt
 import os
 import sys
 
-os.environ.pop("GEMINI_API_KEY", None)  # deterministic: rule agent only
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import server  # noqa: E402
 
@@ -32,6 +31,17 @@ def session(pid, when, **kw):
 
 
 def main():
+    # deterministic story: the rule agent seeds it. The key is hidden only while seeding, then restored,
+    # so importing this module never silently turns a live LLM run into the rule fallback.
+    key = os.environ.pop("GEMINI_API_KEY", None)
+    try:
+        _seed()
+    finally:
+        if key is not None:
+            os.environ["GEMINI_API_KEY"] = key
+
+
+def _seed():
     with server.db() as c:
         for t in ("sessions", "decisions", "profiles", "schedules", "excuses", "reminders"):
             c.executemany(f"delete from {t} where patient_id=?", [(i,) for i in IDS])

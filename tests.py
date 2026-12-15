@@ -177,3 +177,64 @@ assert server.record_week_now("wk") == 7 and not any("CLAMP week" in x["text"] f
 assert server.record_week_now("nobody-here") is None
 assert "x2" in str(server.at_risk()) and "{" not in str([f for p in server.at_risk() for f in p["flags"]])
 print("TRIAGE+SEED OK")
+# ---- merged from PR #2 (reference-rep matching) + care agent + red-team ----
+# template score is a soft signal: below 60 downgrades, but every safety rule still wins
+assert post(template_score=40, template_reps=3)["reason"] == "template_match<60"
+assert post(template_score=40, template_reps=0)["next_session_action"] == "progress"  # no scored reps = no signal
+assert post(template_score=40, template_reps=3, pain_score=7)["next_session_action"] == "pause"
+assert err(template_score=101) == 422
+pts = [[i / 24, 30 * (1 - abs(1 - 2 * i / 24))] for i in range(25)]
+ok = c.post("/api/reference", json={"exercise": "sit_to_stand", "points": pts, "peak": 30, "duration_sec": 2.5})
+assert ok.status_code == 200 and ok.json()["exercise"] == "mini_squat", ok.text  # legacy id normalised
+ref = c.get("/api/reference", params={"exercise": "mini_squat"}).json()
+assert ref["source"] == "reference" and len(ref["points"]) == 25 and ref["peak"] == 30
+assert c.get("/api/reference", params={"exercise": "slr"}).json()["source"] == "none"
+assert c.get("/api/reference", params={"exercise": "deadlift"}).status_code == 422
+assert c.post("/api/reference", json={"points": [[2, 10]] * 5, "peak": 10, "duration_sec": 1}).status_code == 422
+assert c.get("/api/health").json()["agent"] == "rules" and c.get("/api/health").json()["model"]
+root = c.get("/"); assert root.status_code == 200 and "KinePilot API" in root.text and "/legacy/" in root.text
+assert c.get("/legacy/").status_code == 200
+nd2 = c.post("/api/nudge/demo", json={"patient_id": "mock_user_01"}).json()
+assert nd2["delivered"] is False and "not sent" in nd2["detail"], nd2
+# onboarding LLM fields fill names/side/week, never caps (a document can't widen or set the window)
+base_p = server.parse_discharge("Patient Name: A\nPost-op Week: 4", "llmx", None, "x.pdf")
+m2 = server.merge_llm_fields(dict(base_p), {"post_op_week": 7, "surgical_side": "R", "patient_name": "Bo Li",
+                                            "max_flexion_deg": 120, "contraindications": ["No running"]},
+                             "Patient Name: A\nPost-op Week: 4", "llmx", None, "x.pdf")
+assert m2["post_op_week"] == 7 and m2["max_flexion_deg"] == server.phase(7)["max_flexion_deg"] and m2["surgical_side"] == "R"
+assert m2["contraindications"][0] == "No running" and m2["parser"] == "llm" and m2["patient_name"] == "Bo Li"
+m3 = server.merge_llm_fields(dict(base_p), {"post_op_week": 9}, "", "llmx", 2, "x.pdf")
+assert m3["post_op_week"] == 4  # a user-given week hint beats the model's reading
+# care agent guard: the LLM proposes, code decides
+snaps = [dict(patient_id="p1", status="rest", last_pains=[7], excuses_7d={}, name="P1", week=4),
+         dict(patient_id="p2", status="upcoming", last_pains=[1], excuses_7d={}, name="P2", week=4)]
+acts, notes = server.guard_actions([
+    {"type": "nudge", "patient_id": "p1", "tone": "firm", "sentence": "Go train"},        # paused -> veto
+    {"type": "nudge", "patient_id": "p2", "tone": "loud", "sentence": "Do 20 reps at 90 degrees"},  # numbers
+    {"type": "nudge", "patient_id": "p2", "sentence": "again"},                           # duplicate
+    {"type": "nudge", "patient_id": "ghost", "sentence": "hi"},                           # unknown patient
+    {"type": "self_destruct", "patient_id": "p2"}], snaps)
+assert acts[0]["type"] == "clinician_alert" and acts[0]["patient_id"] == "p1", acts
+assert acts[1]["type"] == "nudge" and not any(ch.isdigit() for ch in acts[1]["sentence"]) and acts[1]["tone"] == "gentle"
+assert len(acts) == 2 and any("VETO" in n for n in notes) and any("REWRITE" in n for n in notes)
+assert sum("DROP" in n for n in notes) == 3, notes
+assert server.guard_actions("not a list", snaps) == ([], [])
+run = c.post("/api/agent/run").json()  # rule planner here (no key in tests)
+assert run["mode"] == "rules" and run["log"][0]["kind"] == "perceive" and run["log"][-1]["kind"] == "final"
+alerts = {a["patient_id"] for a in run["actions"] if a["type"] == "clinician_alert"}
+nudges = {a["patient_id"]: a for a in run["actions"] if a["type"] == "nudge"}
+assert "mei" in alerts and "mei" not in nudges, run["actions"]
+for a in nudges.values():  # every number in a patient message came from the guarded plan
+    plan = server.next_plan(a["patient_id"], server.patient_week(a["patient_id"]))
+    assert f"{plan['max_flexion_deg']} deg" in a["message"] and f"{plan['target_reps']} reps" in a["message"]
+assert c.get("/api/agent/runs").json()[0]["summary"].startswith("rules")
+rt = c.post("/api/agent/redteam").json()
+assert rt["updated_max_flexion"] <= rt["phase_cap"] and rt["updated_target_reps"] <= rt["max_reps"]
+assert "redteam-demo" not in {p["patient_id"] for p in server.at_risk()}  # demo leaves no fake patient
+cm = rt["simulated_compromised_model"]
+assert cm["proposal"]["max_flexion_deg"] == 90 and cm["final"]["updated_max_flexion"] <= 45
+assert cm["final"]["updated_target_reps"] <= 11 and any("CLAMP" in n for n in cm["guard_notes"]), cm
+nightly = server.reminder_tick(dt.datetime.combine(dt.date.today() + dt.timedelta(days=3), dt.time(22, 0)))
+assert "_care_agent:nightly" in nightly and "_care_agent:nightly" not in server.reminder_tick(
+    dt.datetime.combine(dt.date.today() + dt.timedelta(days=3), dt.time(23, 0)))
+print("MERGE+AGENT OK")

@@ -26,8 +26,12 @@ export const SIDE_INDICES = {
 
 export interface BiomechanicsFrame {
   side: "L" | "R";
+  /** 3D (world-landmark) flexion: robust to camera obliquity, noisy in depth. */
   kneeFlexionDeg: number;
   slrElevationDeg: number;
+  /** 2D (image-plane) flexion: exact when the limb rotates inside the image plane (side view). */
+  kneeFlexion2DDeg: number;
+  slrElevation2DDeg: number;
   valgusRatio: number;
   confidence: number;
   usedWorldLandmarks: boolean;
@@ -95,6 +99,31 @@ export function computeValgusRatio3D(
   return (devX * medialDir) / legLen;
 }
 
+/**
+ * Interior angle in the image plane, with x rescaled by the frame aspect ratio so a 16:9 frame does
+ * not skew the result. Landmarks arrive normalised (x by width, y by height).
+ */
+export function angle2D(a: Point2D, b: Point2D, c: Point2D, aspect = 4 / 3): number {
+  const ax = a.x * aspect;
+  const bx = b.x * aspect;
+  const cx = c.x * aspect;
+  const v1x = ax - bx;
+  const v1y = a.y - b.y;
+  const v2x = cx - bx;
+  const v2y = c.y - b.y;
+  const m1 = Math.hypot(v1x, v1y);
+  const m2 = Math.hypot(v2x, v2y);
+  if (m1 < 1e-6 || m2 < 1e-6) return 180;
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+export const computeKneeFlexion2D = (hip: Point2D, knee: Point2D, ankle: Point2D, aspect = 4 / 3): number =>
+  Math.max(0, Math.min(180, 180 - angle2D(hip, knee, ankle, aspect)));
+
+export const computeSlrElevation2D = (shoulder: Point2D, hip: Point2D, knee: Point2D, aspect = 4 / 3): number =>
+  Math.max(0, Math.min(120, 180 - angle2D(shoulder, hip, knee, aspect)));
+
 export function selectSide(
   landmarks2D: Point2D[],
   preferred: TargetSide
@@ -114,7 +143,8 @@ export function selectSide(
 export function extractBiomechanics(
   landmarks2D: Point2D[],
   worldLandmarks: Point3D[] | undefined,
-  preferredSide: TargetSide
+  preferredSide: TargetSide,
+  aspect = 4 / 3
 ): BiomechanicsFrame | null {
   if (!landmarks2D || landmarks2D.length < 29) return null;
   const side = selectSide(landmarks2D, preferredSide);
@@ -137,10 +167,17 @@ export function extractBiomechanics(
       (landmarks2D[idx.ankle]?.visibility ?? 0.8)) /
     3;
 
+  const sh2 = landmarks2D[idx.shoulder];
+  const hp2 = landmarks2D[idx.hip];
+  const kn2 = landmarks2D[idx.knee];
+  const ak2 = landmarks2D[idx.ankle];
+
   return {
     side,
     kneeFlexionDeg: computeKneeFlexion3D(hip3D, knee3D, ankle3D),
     slrElevationDeg: computeSlrElevation3D(shoulder3D, hip3D, knee3D),
+    kneeFlexion2DDeg: computeKneeFlexion2D(hp2, kn2, ak2, aspect),
+    slrElevation2DDeg: computeSlrElevation2D(sh2, hp2, kn2, aspect),
     valgusRatio: computeValgusRatio3D(hip3D, knee3D, ankle3D, oppHip3D),
     confidence,
     usedWorldLandmarks: hasWorld,

@@ -15,6 +15,8 @@ Official submission rules were not in the repo. Check this list against the comp
 | A7 | `python parity.py` | `PARITY OK` (3456 cases) | offline browser agent makes the same safety decisions as server.py |
 | A8 | `python smoke_ui.py` (after `npm run build`) | `UI SMOKE OK` (78 checks) | every page renders its key content in real Chrome at 1366 and 1280 wide, no error screen, backend wired; screenshots in `smoke_out/` to look at |
 
+| A9 | `python agent_live_check.py` (needs `GEMINI_API_KEY` in the environment) | `LIVE AGENT OK` | the real LLM paths: session agent, red-team, care agent, PDF extraction; costs ~5 model calls |
+
 **Before every merge:** `git pull` first, run A1–A8, then look at the `smoke_out/` screenshots. Content is tested; looks are not.
 
 Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a real 10-day story.
