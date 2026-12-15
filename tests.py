@@ -158,5 +158,12 @@ assert c.get("/api/schedule/today", params={"patient_id": "noprof", "week": 99})
 assert server.patient_week("noprof", 99) == 52 and server.patient_week("mock_user_01", 0) == 4  # server profile wins
 assert err(error_keyframes=["data:image/jpeg;base64," + "A" * 400_001]) == 422 and err(error_keyframes=["x"] * 6) == 422
 assert post(error_keyframes=["data:image/jpeg;base64,AAAA"])["next_session_action"]
+for _ in range(3): server.handle_excuse("hurts", "pain", 4)
+hf = {p["patient_id"]: p["flags"] for p in server.at_risk()}["hurts"]
+assert any("reported pain" in f and "3x" in f for f in hf) and not any("excuses" in f for f in hf), hf
+server.handle_excuse("hurts1", "pain", 2)
+assert any("reported pain" in f for f in {p["patient_id"]: p["flags"] for p in server.at_risk()}["hurts1"])
+pdf_b = (pathlib.Path(__file__).parent / "samples" / "Simulated_ACL_Week4_Discharge.pdf").read_bytes()
+assert c.post("/api/onboarding", files={"file": ("a.pdf", pdf_b, "application/pdf")}, data={"patient_id": "x" * 41}).status_code == 422
 assert "x2" in str(server.at_risk()) and "{" not in str([f for p in server.at_risk() for f in p["flags"]])
 print("TRIAGE+SEED OK")
