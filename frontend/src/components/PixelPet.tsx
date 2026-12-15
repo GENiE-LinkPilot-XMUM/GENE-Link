@@ -104,8 +104,8 @@ export function PixelPet() {
   return (
     <div className="fixed bottom-3 right-3 sm:bottom-4 sm:right-4 z-50 flex items-end gap-2 pointer-events-none">
       {bubble && (
-        <div role="status" aria-live="polite"
-          className="pointer-events-auto max-w-[240px] rounded-2xl bg-white px-3 py-2 text-[13px] leading-snug shadow-lg border border-black/10">
+        <div role="status" aria-live="polite" title="Click to hide" onClick={() => setBubble("")}
+          className="pointer-events-auto cursor-pointer max-w-[240px] rounded-2xl bg-white px-3 py-2 text-[13px] leading-snug shadow-lg border border-black/10">
           {bubble}
         </div>
       )}

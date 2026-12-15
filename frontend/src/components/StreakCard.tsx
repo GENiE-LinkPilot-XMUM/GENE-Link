@@ -119,10 +119,9 @@ export function StreakCard({ patientId, streakDays, weeklyGoalDays, calendar }: 
         </button>
 
         {nudgeResult && (
-          <div className="rounded-[8px] bg-[#f6f6f4] border-l-4 border-l-[#16a34a] p-2.5 text-[12px] text-[#555]">
+          <div className={`rounded-[8px] bg-[#f6f6f4] border-l-4 p-2.5 text-[12px] text-[#555] ${nudgeResult.delivered === false ? "border-l-[#d97706]" : "border-l-[#16a34a]"}`}>
             <div className="font-semibold text-[#1d1d1f] mb-0.5">
-              Sent ({nudgeResult.channel === "mock_preview" ? "Demo Preview" : nudgeResult.channel}) ·{" "}
-              {nudgeResult.recipient}
+              {nudgeResult.delivered === false ? "Preview only" : `Sent via ${nudgeResult.channel}`} · {nudgeResult.recipient}
             </div>
             <p className="m-0">{nudgeResult.message}</p>
             {nudgeResult.delivered === false && (
