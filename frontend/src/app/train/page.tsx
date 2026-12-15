@@ -257,6 +257,7 @@ export default function TrainPage() {
         </div>
         <div className="text-[17px] font-semibold">{exSpec.name}</div>
         <div className="text-[14px]">
+          {plan?.action === "pause" && <b className="text-[#b91c1c]">Rest advised · if cleared: </b>}
           {targetReps} reps · {exercise === "slr" ? "lift your leg" : "bend your knee"} up to{" "}
           <b className="text-[#c2410c]">{activeCap}°</b>, no further
         </div>
