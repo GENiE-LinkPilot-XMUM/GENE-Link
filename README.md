@@ -9,6 +9,8 @@ the final word.
 
 ## Quick start for judges (one command)
 
+Competition submission summary: [SUBMISSION.md](SUBMISSION.md).
+
 Needs Python 3.10+ and Node.js 20+. Works without any API key (rule planners take over).
 
 - Windows: double-click `start.bat`
