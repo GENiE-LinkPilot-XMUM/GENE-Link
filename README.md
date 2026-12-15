@@ -91,6 +91,8 @@ cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
 1. Onboarding      discharge PDF  ->  parsed constraints  ->  weekly plan (clamped to the phase table)
 2. Reference       record one clean rep  ->  stored as the "standard" angle curve for that exercise
 3. Training        live camera  ->  MediaPipe 3D pose  ->  One-Euro filter  ->  biomechanics FSM
+                   (front view: 1 s standing calibration removes the depth-estimate offset; frames with hip, knee or ankle
+                   out of view never count reps or trigger the cap)
                    per-rep faults (valgus / extension lag / over-limit) + per-rep match score vs reference
 4. Agent           session JSON  ->  planning agent (Gemini tool-calling)  ->  next plan
                    deterministic guardrails clamp or veto every number the model proposes
