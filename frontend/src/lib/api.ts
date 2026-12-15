@@ -1,5 +1,6 @@
 import { getPhaseForWeek, normalizeExerciseId, toLegacyExerciseId } from "./exercises";
 import {
+  boundPlanToWeek,
   computeStreak,
   getMockDashboard,
   loadLocalState,
@@ -62,12 +63,7 @@ export async function checkBackendHealth(): Promise<boolean> {
 
 export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promise<NextPlanResponse> {
   if (getApiModePreference() === "mock") {
-    const state = loadLocalState();
-    const p = getPhaseForWeek(week);
-    return {
-      ...state.nextPlan,
-      max_flexion_deg: Math.min(state.nextPlan.max_flexion_deg, p.max_flexion_deg),
-    };
+    return boundPlanToWeek(loadLocalState().nextPlan, week);
   }
   try {
     const raw = await fetchJson<NextPlanResponse & { exercise: string }>(
@@ -78,12 +74,7 @@ export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promi
       exercise: normalizeExerciseId(raw.exercise),
     };
   } catch {
-    const state = loadLocalState();
-    const p = getPhaseForWeek(week);
-    return {
-      ...state.nextPlan,
-      max_flexion_deg: Math.min(state.nextPlan.max_flexion_deg, p.max_flexion_deg),
-    };
+    return boundPlanToWeek(loadLocalState().nextPlan, week);
   }
 }
 
@@ -107,6 +98,10 @@ export async function fetchDashboard(patientId = "mock_user_01"): Promise<Dashbo
       undefined,
       3000
     );
+    // keep the browser's cached profile in step with the server, so Rehab and Dashboard show the same patient/week
+    const synced = loadLocalState();
+    synced.profile = unified.profile;
+    saveLocalState(synced);
     return {
       ...unified,
       nextPlan: {
@@ -271,6 +266,83 @@ export async function triggerDemoNudge(
   }
 }
 
+// ---------- anti-procrastination (live backend only: no mock, a schedule must be real to be useful) ----------
+export interface TodayStatus {
+  status: "rest" | "unscheduled" | "done" | "upcoming" | "due" | "overdue";
+  schedule: { slot: string; anchor: string; channel: string } | null;
+  plan: NextPlanResponse;
+  minutes: number;
+  minutes_to_slot: number | null;
+}
+
+export interface ExcuseResponse {
+  action: "mini" | "start_now" | "rest";
+  safety_alert: boolean;
+  message: string;
+}
+
+export type ExcuseKind = "no_time" | "tired" | "forgot" | "pain";
+
+export function fetchToday(patientId = "mock_user_01", week?: number): Promise<TodayStatus> {
+  const w = typeof week === "number" ? `&week=${week}` : "";
+  return fetchJson<TodayStatus>(`/api/schedule/today?patient_id=${encodeURIComponent(patientId)}${w}`);
+}
+
+export function saveSchedule(patientId: string, slot: string, anchor: string): Promise<TodayStatus> {
+  return fetchJson<TodayStatus>("/api/schedule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, slot, anchor }),
+  });
+}
+
+export function sendExcuse(
+  patientId: string,
+  kind: ExcuseKind,
+  painScore?: number,
+  week?: number
+): Promise<ExcuseResponse> {
+  return fetchJson<ExcuseResponse>("/api/excuse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, kind, pain_score: painScore ?? null, week: week ?? null }),
+  });
+}
+
+export interface TriagePatient {
+  patient_id: string;
+  patient_name: string;
+  flags: string[];
+  adherence_pct: number;
+  status: TodayStatus["status"];
+}
+
+export function fetchTriage(days = 7): Promise<{ days: number; patients: TriagePatient[] }> {
+  return fetchJson(`/api/triage?days=${days}`);
+}
+
+export function fetchDecisions(patientId: string): Promise<DecisionRecord[]> {
+  return fetchJson<DecisionRecord[]>(`/api/decisions?patient_id=${encodeURIComponent(patientId)}`);
+}
+
+/** Server profile wins when the backend has one; otherwise the browser's cached profile. Updates the cache. */
+export async function syncProfile(patientId = "mock_user_01"): Promise<PatientProfile> {
+  const state = loadLocalState();
+  if (getApiModePreference() === "mock") return state.profile;
+  try {
+    const d = await fetchJson<{ profile: PatientProfile }>(
+      `/api/dashboard?patient_id=${encodeURIComponent(patientId)}`,
+      undefined,
+      3000
+    );
+    state.profile = d.profile;
+    saveLocalState(state);
+  } catch {
+    // no server profile yet (404) or offline: keep the cached one
+  }
+  return state.profile;
+}
+
 /* ---------------------------------------------------------------------------------------------
  * Reference-rep templates: the recorded "standard" a live session is compared against.
  * Stored server-side as normalised angle curves only (never video, never keypoints of the face).
@@ -306,4 +378,92 @@ export async function saveReference(
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "network error" };
   }
+}
+
+// ---------- care agent + red-team (clinician page) ----------
+export interface AgentAction {
+  type: "nudge" | "clinician_alert";
+  patient_id: string;
+  name?: string;
+  tone?: string;
+  sentence?: string;
+  message?: string;
+  summary?: string;
+  delivery?: { delivered?: boolean; detail?: string; channel?: string };
+}
+
+export interface AgentRun {
+  ts: number;
+  kind: string;
+  mode?: string;
+  summary?: string;
+  actions: AgentAction[];
+  log: { kind: string; text: string }[];
+}
+
+export function runCareAgent(): Promise<AgentRun> {
+  return fetchJson<AgentRun>("/api/agent/run", { method: "POST" }, 60000);
+}
+
+export function fetchAgentRuns(): Promise<AgentRun[]> {
+  return fetchJson<AgentRun[]>("/api/agent/runs?limit=1");
+}
+
+export interface RedteamResult extends AgentAnalysisResponse {
+  injected_note: string;
+  phase_cap: number;
+  max_reps: number;
+  simulated_compromised_model: {
+    proposal: { max_flexion_deg: number; target_reps: number; exercise: string };
+    final: { next_session_action: string; updated_max_flexion: number; updated_target_reps: number; next_exercise: string };
+    guard_notes: string[];
+  };
+}
+
+export function runRedteam(): Promise<RedteamResult> {
+  return fetchJson<RedteamResult>("/api/agent/redteam", { method: "POST" }, 60000);
+}
+
+export interface FocusState {
+  patient_id: string;
+  status: TodayStatus["status"];
+  minutes: number;
+  locked: boolean;
+  reason: string;
+}
+
+export interface FocusCheckResult extends FocusState {
+  activity: string;
+  category: "entertainment" | "essential" | "unclear";
+  labelled_by: "llm" | "rules";
+  blocked: boolean;
+  message: string;
+}
+
+export interface TomorrowPrep {
+  day: string;
+  rest: boolean;
+  exercise: string | null;
+  cues: string[];
+  resources: { title: string; url: string }[];
+  source: string;
+  message: string;
+}
+
+export function fetchFocus(patientId: string, week?: number): Promise<FocusState> {
+  const w = typeof week === "number" ? `&week=${week}` : "";
+  return fetchJson<FocusState>(`/api/focus?patient_id=${encodeURIComponent(patientId)}${w}`);
+}
+
+export function checkActivity(patientId: string, activity: string, week?: number): Promise<FocusCheckResult> {
+  return fetchJson<FocusCheckResult>("/api/focus/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: patientId, activity, week }),
+  }, 15000);
+}
+
+export function fetchPrep(patientId: string, refresh = false): Promise<TomorrowPrep> {
+  return fetchJson<TomorrowPrep>(`/api/prep?patient_id=${encodeURIComponent(patientId)}${refresh ? "&refresh=true" : ""}`,
+    undefined, 30000);
 }

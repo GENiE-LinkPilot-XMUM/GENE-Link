@@ -1,5 +1,9 @@
 import { ExerciseId, ExerciseSpec, LegacyExerciseId, PhaseLimit } from "./types";
 
+/** General references (same as server.py GUIDELINES). Numeric caps here are demo values, not taken from them. */
+const GUIDELINES =
+  "Wright RW et al. MOON Guidelines, Sports Health 2015;7(3):239-243; Melbourne ACL Rehabilitation Guide 2.0 (2018); van Melick N et al. Br J Sports Med 2016;50:1506-1515";
+
 /**
  * Deterministic post-op ACL rehabilitation phase limits.
  * Mirrors server.py PHASES table for frontend guard preview and offline demo parity.
@@ -28,7 +32,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseSpec> = {
     safetyNote: "Trigger Extension Lag alert & keyframe capture if knee bends > 15° while leg is elevated.",
     presetVideoPath: "/demo-videos/slr_demo.mp4",
     presetVideoLabel: "Preset: SLR (with extension lag demo)",
-    source: "van Melick et al., BJSM 2016 (ACL rehab update) - prototype thresholds, verify with clinician",
+    source: GUIDELINES,
   },
   mini_squat: {
     id: "mini_squat",
@@ -44,7 +48,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseSpec> = {
     safetyNote: "Trigger Knee Valgus alert & keyframe capture if medial knee collapse exceeds 0.07 leg-length ratio.",
     presetVideoPath: "/demo-videos/mini_squat_valgus.mp4",
     presetVideoLabel: "Preset: Mini Squat (with knee valgus demo)",
-    source: "van Melick et al., BJSM 2016 (ACL rehab update) - prototype thresholds, verify with clinician",
+    source: GUIDELINES,
   },
   seated_flexion: {
     id: "seated_flexion",
@@ -60,7 +64,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseSpec> = {
     safetyNote: "Trigger Over-Limit alert & keyframe capture immediately if knee flexion exceeds phase limit.",
     presetVideoPath: "/demo-videos/seated_flexion.mp4",
     presetVideoLabel: "Preset: Seated Flexion (ROM progression demo)",
-    source: "van Melick et al., BJSM 2016 (ACL rehab update) - prototype thresholds, verify with clinician",
+    source: GUIDELINES,
   },
 };
 

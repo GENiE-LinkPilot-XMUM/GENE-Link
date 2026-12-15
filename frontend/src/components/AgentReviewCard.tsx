@@ -1,11 +1,15 @@
 "use client";
 
+import { useEffect } from "react";
 import { EXERCISES } from "@/lib/exercises";
+import { emitCoachCue } from "@/lib/voiceCoach";
 import { AgentAnalysisResponse } from "@/lib/types";
 
 interface Props {
   analysis: AgentAnalysisResponse;
   compact?: boolean;
+  /** Have the pixel pet read this review aloud. Only for fresh results, not history shown on page load. */
+  announce?: boolean;
 }
 
 /**
@@ -13,7 +17,7 @@ interface Props {
  * white rounded card with 4px left status border (#dc2626 pause, #d97706 downgrade, #16a34a progress)
  * and structured audit log (.log with amber guard entries and green final entry).
  */
-export function AgentReviewCard({ analysis, compact = false }: Props) {
+export function AgentReviewCard({ analysis, compact = false, announce = false }: Props) {
   const borderColor =
     analysis.next_session_action === "pause"
       ? "border-l-[#dc2626]"
@@ -22,6 +26,10 @@ export function AgentReviewCard({ analysis, compact = false }: Props) {
         : "border-l-[#16a34a]";
 
   const nextEx = EXERCISES[analysis.next_exercise];
+
+  useEffect(() => {
+    if (announce) emitCoachCue("agent", analysis.coaching_feedback, analysis.safety_alert);
+  }, [analysis.coaching_feedback, analysis.safety_alert, announce]);
 
   return (
     <div className={`kp-card p-3.5 border-l-4 ${borderColor} space-y-2.5`}>
@@ -69,7 +77,13 @@ export function AgentReviewCard({ analysis, compact = false }: Props) {
       )}
 
       {analysis.agent_log.length > 0 && (
-        <ul className="pl-[18px] m-0 space-y-0.5 text-[12px] text-[#555] list-disc">
+        // the full trail is for the curious and for clinicians; opened by default when the guardrail stepped in
+        <details open={analysis.agent_log.some((e) => e.kind === "guard")} className="text-[12px] text-[#555]">
+          <summary className="cursor-pointer select-none">
+            How the agent decided ({analysis.agent_log.length} steps)
+            {analysis.agent_log.some((e) => e.kind === "guard") ? " · safety guard stepped in" : ""}
+          </summary>
+        <ul className="pl-[18px] mt-1 mb-0 space-y-0.5 text-[12px] text-[#555] list-disc">
           {analysis.agent_log.map((entry, idx) => {
             const cls =
               entry.kind === "guard"
@@ -84,6 +98,7 @@ export function AgentReviewCard({ analysis, compact = false }: Props) {
             );
           })}
         </ul>
+        </details>
       )}
     </div>
   );

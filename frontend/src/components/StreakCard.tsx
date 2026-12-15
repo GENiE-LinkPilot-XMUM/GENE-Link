@@ -46,9 +46,10 @@ export function StreakCard({ patientId, streakDays, weeklyGoalDays, calendar }: 
         {/* Progress bar */}
         <div>
           <div className="flex justify-between text-[12px] text-[#555] mb-1">
-            <span>This week</span>
+            <span>Last 7 days</span>
             <span>
-              {completedThisWeek}/{weeklyGoalDays} sessions ({pct}%)
+              {completedThisWeek} active days · goal {weeklyGoalDays}
+              {completedThisWeek >= weeklyGoalDays ? " ✓" : ` (${pct}%)`}
             </span>
           </div>
           <div className="h-2 w-full rounded-full bg-[#e5e5e3] overflow-hidden">

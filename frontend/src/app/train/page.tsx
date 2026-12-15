@@ -8,7 +8,14 @@ import {
   RehabCameraCanvas,
   VideoSourceMode,
 } from "@/components/RehabCameraCanvas";
-import { fetchDashboard, fetchNextPlan, fetchReference, saveReference, submitSessionForAnalysis } from "@/lib/api";
+import {
+  fetchDashboard,
+  fetchNextPlan,
+  fetchReference,
+  saveReference,
+  submitSessionForAnalysis,
+  syncProfile,
+} from "@/lib/api";
 import { EXERCISE_ORDER, EXERCISES, getPhaseForWeek } from "@/lib/exercises";
 import { loadLocalState } from "@/lib/mockEngine";
 import { matchRep, resample, sessionTemplateStats } from "@/lib/templateMatch";
@@ -46,6 +53,7 @@ export default function TrainPage() {
 
   const [showVasForm, setShowVasForm] = useState(false);
   const [painScore, setPainScore] = useState(0);
+  const [pauseAck, setPauseAck] = useState(false); // after a guardrail pause, training needs explicit consent
   const [followUpAnswer, setFollowUpAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [analysis, setAnalysis] = useState<AgentAnalysisResponse | null>(null);
@@ -65,10 +73,11 @@ export default function TrainPage() {
   }, []);
 
   useEffect(() => {
-    const local = loadLocalState();
-    setWeek(local.profile.post_op_week);
-    setPreferredSide(local.profile.surgical_side);
-    loadPlanAndHistory(local.profile.post_op_week);
+    syncProfile().then((profile) => {
+      setWeek(profile.post_op_week);
+      setPreferredSide(profile.surgical_side);
+      loadPlanAndHistory(profile.post_op_week);
+    });
 
     const onModeChange = () => loadPlanAndHistory(loadLocalState().profile.post_op_week);
     window.addEventListener("kinepilot-mode-change", onModeChange);
@@ -184,7 +193,7 @@ export default function TrainPage() {
     setIsRecording(false);
     setShowVasForm(true);
     const count = telemetry?.counters.reps ?? 0;
-    setStatusText(`Completed ${count} reps. Rate your pain (VAS 0–10) and submit.`);
+    setStatusText(`Completed ${count} reps. How much does your knee hurt right now (0 = none, 10 = worst)? Then submit.`);
   };
 
   const handleKeyframe = useCallback((kf: ErrorKeyframe) => {
@@ -224,6 +233,7 @@ export default function TrainPage() {
       setAnalysis(res);
       setShowVasForm(false);
       setFollowUpAnswer("");
+      setPauseAck(false); // consent is per session
       await loadPlanAndHistory(week);
       setStatusText("Submitted.");
     } catch (err) {
@@ -237,9 +247,22 @@ export default function TrainPage() {
 
   return (
     /* Exact two-column grid from web/style.css: minmax(0, 1fr) 320px */
-    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_1fr] gap-x-6 gap-y-3 items-start">
+      {/* Patient-facing summary: what to do now, in plain words. First in the DOM so phones show it above the
+          camera; on desktop it sits at the top of the right column. Week comes from the discharge record. */}
+      <div className="kp-card p-3 space-y-0.5 md:col-start-2 md:row-start-1" aria-live="polite">
+        <div className="text-[12px] text-[#86868b]">
+          Today · post-op week {week} · {phase.phase_label.split("·")[1]?.trim() ?? ""}
+        </div>
+        <div className="text-[17px] font-semibold">{exSpec.name}</div>
+        <div className="text-[14px]">
+          {targetReps} reps · {exercise === "slr" ? "lift your leg" : "bend your knee"} up to{" "}
+          <b className="text-[#c2410c]">{activeCap}°</b>, no further
+        </div>
+      </div>
+
       {/* Left .cam section */}
-      <section className="space-y-3">
+      <section className="space-y-3 md:col-start-1 md:row-start-1 md:row-span-2">
         <RehabCameraCanvas
           exercise={exercise}
           capAngleDeg={activeCap}
@@ -258,7 +281,7 @@ export default function TrainPage() {
         />
 
         {/* Exact 5-column .stats strip from web/index.html & web/style.css */}
-        <div className="grid grid-cols-5 gap-2">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 [&_small]:block [&_small]:leading-tight">
           <div className="kp-card p-2 text-center">
             <b className="block text-[24px] leading-tight">
               {telemetry ? Math.round(telemetry.primaryAngleDeg) : "--"}
@@ -333,20 +356,7 @@ export default function TrainPage() {
       </section>
 
       {/* Right aside (320px) matching web/index.html control order */}
-      <aside className="space-y-3">
-        <label className="block">
-          <span className="text-[14px]">Post-Op Week</span>
-          <input
-            type="number"
-            min={0}
-            max={52}
-            disabled={isRecording}
-            value={week}
-            onChange={(e) => handleWeekChange(Number(e.target.value) || 0)}
-            className="kp-input"
-          />
-        </label>
-
+      <aside className="space-y-3 md:col-start-2 md:row-start-2">
         <label className="block">
           <span className="text-[14px]">Exercise</span>
           <select
@@ -388,6 +398,21 @@ export default function TrainPage() {
           </summary>
           <div className="mt-2 space-y-2.5 pl-1">
             <label className="block">
+              <span>Demo: post-op week</span>
+              <input
+                type="number"
+                min={0}
+                max={52}
+                disabled={isRecording}
+                value={week}
+                onChange={(e) => handleWeekChange(Number(e.target.value) || 0)}
+                className="kp-input !text-[13px]"
+              />
+              <span className="text-[11px] text-[#86868b]">
+                The server never plans above the week in your discharge record.
+              </span>
+            </label>
+            <label className="block">
               <span>Surgical Leg</span>
               <select
                 value={preferredSide}
@@ -421,12 +446,17 @@ export default function TrainPage() {
 
         {/* .plan text */}
         <p className="text-[#555] text-[14px] m-0">
-          {plan?.source === "agent" ? "Agent Plan" : "Phase Default"}: <b>{exSpec.shortName}</b> ·
-          Cap {activeCap}° · {targetReps} reps
+          {plan?.source === "agent" ? "Plan set by your coaching agent after your last session." : "Starting plan for your recovery phase."}
           {plan?.action === "pause"
-            ? ". ⚠ Last session triggered safety pause: rest and consult clinician (conservative demo plan shown)."
+            ? " ⚠ Your last session triggered a safety pause: rest and talk to your clinician before training again."
             : ""}
         </p>
+        {plan?.action === "pause" && (
+          <label className="flex items-center gap-2 text-[13px] text-[#dc2626]">
+            <input type="checkbox" checked={pauseAck} onChange={(e) => setPauseAck(e.target.checked)} />
+            I am pain-free now or my clinician cleared a gentle check-in session.
+          </label>
+        )}
 
         {/* #ask follow-up prompt */}
         {plan?.question && (
@@ -451,7 +481,8 @@ export default function TrainPage() {
           <button
             type="button"
             onClick={handleStart}
-            disabled={isRecording || !sourceReady}
+            // needs a live source (PR #2) and, after a guardrail pause, explicit consent
+            disabled={isRecording || !sourceReady || (plan?.action === "pause" && !pauseAck)}
             title={sourceReady ? undefined : "Enable the camera, load a video, or switch to Simulated Pose"}
             className="kp-btn flex-1"
           >
@@ -474,7 +505,7 @@ export default function TrainPage() {
         {showVasForm && (
           <div className="kp-card p-3 space-y-2.5 border border-[#ddd]">
             <label className="block text-[14px]">
-              Pain Self-Report (VAS 0–10):{" "}
+              Pain right now (0–10):{" "}
               <b className={painScore >= 6 ? "text-[#dc2626]" : ""}>{painScore}</b>
               <div className="flex items-center gap-2 mt-1">
                 <input
@@ -500,7 +531,7 @@ export default function TrainPage() {
         )}
 
         {/* #result card */}
-        {analysis && <AgentReviewCard analysis={analysis} compact />}
+        {analysis && <AgentReviewCard analysis={analysis} compact announce />}
 
         {/* Recent History matching web/index.html h3 + ul#history */}
         <div className="pt-2">
@@ -515,7 +546,7 @@ export default function TrainPage() {
                     month: "short",
                     day: "numeric",
                   })}{" "}
-                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · VAS {r.pain} →{" "}
+                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · pain {r.pain} →{" "}
                   <b>{r.action}</b>
                 </li>
               ))

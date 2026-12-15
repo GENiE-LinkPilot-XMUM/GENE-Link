@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AgentReviewCard } from "@/components/AgentReviewCard";
 import { RomTrendChart } from "@/components/RomTrendChart";
+import { ScheduleCard } from "@/components/ScheduleCard";
+import { FocusPrepCard } from "@/components/FocusPrepCard";
 import { StreakCard } from "@/components/StreakCard";
 import { fetchDashboard } from "@/lib/api";
 import { EXERCISES, getPhaseForWeek } from "@/lib/exercises";
@@ -101,7 +103,7 @@ export default function DashboardPage() {
         </div>
         <div className="kp-card p-3 text-center">
           <b className="block text-[20px] text-[#16a34a]">Active</b>
-          <small className="text-[#86868b]">Guardrail (Pause if VAS ≥ 6)</small>
+          <small className="text-[#86868b]">Safety guard: pauses if pain ≥ 6/10</small>
         </div>
       </div>
 
@@ -127,6 +129,8 @@ export default function DashboardPage() {
         </div>
 
         <div className="space-y-4">
+          <ScheduleCard patientId={data.profile.patient_id} week={data.profile.post_op_week} />
+          <FocusPrepCard patientId={data.profile.patient_id} week={data.profile.post_op_week} />
           <StreakCard
             patientId={data.profile.patient_id}
             streakDays={data.streakDays}
@@ -157,7 +161,7 @@ export default function DashboardPage() {
                     month: "short",
                     day: "numeric",
                   })}{" "}
-                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · VAS {r.pain} →{" "}
+                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · pain {r.pain} →{" "}
                   <b>{r.action}</b>
                 </li>
               ))}

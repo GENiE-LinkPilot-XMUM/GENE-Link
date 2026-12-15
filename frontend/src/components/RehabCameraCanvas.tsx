@@ -247,9 +247,11 @@ export function RehabCameraCanvas({
                 baseOptions: { modelAssetPath: m.path, delegate },
                 runningMode: "VIDEO",
                 numPoses: 1,
-                minPoseDetectionConfidence: 0.5,
-                minPosePresenceConfidence: 0.5,
-                minTrackingConfidence: 0.5,
+                // 0.6: filters background passers-by (team guide recommends 0.6-0.7); the low end so a
+                // patient standing back for a full-leg view is not dropped. Confirm with a real camera.
+                minPoseDetectionConfidence: 0.6,
+                minPosePresenceConfidence: 0.6,
+                minTrackingConfidence: 0.6,
               });
               usedModel = `${m.name} / ${delegate}`;
               break;
@@ -702,6 +704,10 @@ export function RehabCameraCanvas({
             }
           }
 
+          // drop non-finite frames: one NaN would stick in the One-Euro filter state and freeze rep counting
+          if (bio && ![bio.kneeFlexionDeg, bio.slrElevationDeg, bio.valgusRatio].every(Number.isFinite)) {
+            bio = null;
+          }
           if (bio) {
             const tSec = nowMs / 1000;
             // A limb flexing inside the image plane (side view) is measured exactly by 2D landmarks;
@@ -934,6 +940,14 @@ export function RehabCameraCanvas({
             : " · One-Euro"}
           {sourceMode === "camera" && modelLabel ? ` · ${modelLabel}` : ""}
         </div>
+
+        {/* Positioning hint once the camera is live (the "Camera is off" panel covers the earlier state).
+            A slim top banner, so it never covers the person in frame. */}
+        {sourceMode === "camera" && cameraOn && !isRecording && !liveBadge.isFault && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 bg-black/55 px-4 py-2 text-center text-[13px] text-white">
+            Stand back so your whole leg is in view, then press <b>Start Session</b>.
+          </div>
+        )}
 
         {/* Preset Video Missing Helper */}
         {presetMissing && sourceMode === "preset" && (

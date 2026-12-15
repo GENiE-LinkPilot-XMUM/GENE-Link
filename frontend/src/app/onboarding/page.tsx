@@ -97,7 +97,7 @@ export default function OnboardingPage() {
               {uploading ? "Parsing PDF..." : "Click to Upload Simulated PDF"}
             </div>
             <div className="text-[12px] text-[#86868b] mt-1">
-              POST /api/onboarding (fallback parser active offline)
+              We read your recovery week and precautions; safe limits come from your phase, not the PDF.
             </div>
             {selectedFileName && (
               <div className="mt-2 text-[12px] font-mono text-[#1d1d1f]">{selectedFileName}</div>
@@ -139,7 +139,7 @@ export default function OnboardingPage() {
             <h2 className="text-[18px] font-bold m-0 mt-0.5">{profile.patient_name}</h2>
           </div>
           <Link href="/train" className="kp-btn no-underline">
-            Go to Rehab
+            Start training
           </Link>
         </div>
 
