@@ -77,7 +77,13 @@ export function AgentReviewCard({ analysis, compact = false, announce = false }:
       )}
 
       {analysis.agent_log.length > 0 && (
-        <ul className="pl-[18px] m-0 space-y-0.5 text-[12px] text-[#555] list-disc">
+        // the full trail is for the curious and for clinicians; opened by default when the guardrail stepped in
+        <details open={analysis.agent_log.some((e) => e.kind === "guard")} className="text-[12px] text-[#555]">
+          <summary className="cursor-pointer select-none">
+            How the agent decided ({analysis.agent_log.length} steps)
+            {analysis.agent_log.some((e) => e.kind === "guard") ? " · safety guard stepped in" : ""}
+          </summary>
+        <ul className="pl-[18px] mt-1 mb-0 space-y-0.5 text-[12px] text-[#555] list-disc">
           {analysis.agent_log.map((entry, idx) => {
             const cls =
               entry.kind === "guard"
@@ -92,6 +98,7 @@ export function AgentReviewCard({ analysis, compact = false, announce = false }:
             );
           })}
         </ul>
+        </details>
       )}
     </div>
   );

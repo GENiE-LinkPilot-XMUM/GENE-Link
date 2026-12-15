@@ -148,9 +148,22 @@ export default function TrainPage() {
 
   return (
     /* Exact two-column grid from web/style.css: minmax(0, 1fr) 320px */
-    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[auto_1fr] gap-x-6 gap-y-3 items-start">
+      {/* Patient-facing summary: what to do now, in plain words. First in the DOM so phones show it above the
+          camera; on desktop it sits at the top of the right column. Week comes from the discharge record. */}
+      <div className="kp-card p-3 space-y-0.5 md:col-start-2 md:row-start-1" aria-live="polite">
+        <div className="text-[12px] text-[#86868b]">
+          Today · post-op week {week} · {phase.phase_label.split("·")[1]?.trim() ?? ""}
+        </div>
+        <div className="text-[17px] font-semibold">{exSpec.name}</div>
+        <div className="text-[14px]">
+          {targetReps} reps · {exercise === "slr" ? "lift your leg" : "bend your knee"} up to{" "}
+          <b className="text-[#c2410c]">{activeCap}°</b>, no further
+        </div>
+      </div>
+
       {/* Left .cam section */}
-      <section className="space-y-3">
+      <section className="space-y-3 md:col-start-1 md:row-start-1 md:row-span-2">
         <RehabCameraCanvas
           exercise={exercise}
           capAngleDeg={activeCap}
@@ -167,7 +180,7 @@ export default function TrainPage() {
         />
 
         {/* Exact 5-column .stats strip from web/index.html & web/style.css */}
-        <div className="grid grid-cols-5 gap-2">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 [&_small]:block [&_small]:leading-tight">
           <div className="kp-card p-2 text-center">
             <b className="block text-[24px] leading-tight">
               {telemetry ? Math.round(telemetry.primaryAngleDeg) : "--"}
@@ -232,19 +245,7 @@ export default function TrainPage() {
       </section>
 
       {/* Right aside (320px) matching web/index.html control order */}
-      <aside className="space-y-3">
-        {/* Patient-facing summary: what to do now, in plain words. Week comes from the discharge record. */}
-        <div className="kp-card p-3 space-y-0.5" aria-live="polite">
-          <div className="text-[12px] text-[#86868b]">
-            Today · post-op week {week} · {phase.phase_label.split("·")[1]?.trim() ?? ""}
-          </div>
-          <div className="text-[17px] font-semibold">{exSpec.name}</div>
-          <div className="text-[14px]">
-            {targetReps} reps · {exercise === "slr" ? "lift your leg" : "bend your knee"} up to{" "}
-            <b>{activeCap}°</b>, no further
-          </div>
-        </div>
-
+      <aside className="space-y-3 md:col-start-2 md:row-start-2">
         <label className="block">
           <span className="text-[14px]">Exercise</span>
           <select
