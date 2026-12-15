@@ -270,4 +270,8 @@ assert c.get("/api/prep", params={"patient_id": "fx"}).json() == p           # c
 assert "inward" in server.night_brief("fx")
 d = post(patient_id="fx", pain_score=8)                                       # a pause after prep was cached
 assert d["question"] != server.CHECK_IN and c.get("/api/prep", params={"patient_id": "fx"}).json()["rest"] is True
+# /api/next never plans above the discharge-record week, even before the first session
+server.save_profile(server.parse_discharge("Patient Name: T\nPost-op Week: 0\nSurgical Side: Left\n", "rec0", None, "t"))
+for qw in (0, 3, 8, 52):
+    assert c.get("/api/next", params={"patient_id": "rec0", "week": qw}).json()["max_flexion_deg"] <= server.phase(0)["max_flexion_deg"]
 print("FOCUS+PREP OK")

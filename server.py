@@ -393,7 +393,7 @@ def mini_reps(target: int) -> int:
 @app.get("/api/next")
 def next_plan(patient_id: str = "mock_user_01", week: int = 0, mini: bool = False):
     """What the patient should load for the next session: the agent's last final plan, re-bounded by week."""
-    week = max(0, min(week, 52))
+    week = min(max(0, min(week, 52)), patient_week(patient_id, week))  # never above the discharge-record week
     p = phase(week)
     with db() as c:
         row = c.execute("select ts,final from decisions where patient_id=? order by ts desc limit 1",
