@@ -23,7 +23,7 @@ Optional: set `GEMINI_API_KEY` to use the Gemini agent instead of the rule plann
 { "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/GENE-Link/mcp_server.py"] } } }
 ```
 
-Then ask Claude, for example: "Which patients need attention today?" (14 tools: triage, history, decisions, run the care agent).
+Then ask Claude, for example: "Which patients need attention today?" (16 tools: triage, history, decisions, run the care agent, focus check, tomorrow prep).
 
 ## Why it matters
 
@@ -213,6 +213,19 @@ Excuses turn into the smallest safe action: no time or tired gives a 1-set mini 
 pain always gives rest (never "push through"). With `KINEPILOT_REMINDERS=1` the server sends tomorrow's brief after
 21:00 and an overdue nudge 30 min after the slot, each at most once a day. Endpoints: `POST /api/schedule`,
 `GET /api/schedule/today`, `POST /api/excuse`, `GET /api/adherence`, `GET /api/brief`.
+
+**Focus lock (MVP).** After an excuse or a missed slot, entertainment is locked until today's session is done.
+The patient types what they want to open; Gemini labels it entertainment / essential / unclear (keyword rules
+without a key), and code decides: only *entertainment while locked* is blocked, unclear is never blocked, and pain
+or a rest day never locks anything. Endpoints: `GET /api/focus`, `POST /api/focus/check`. The lock lives inside the
+app; blocking other apps is a reserved interface (a browser extension or phone screen-time API would call
+`/api/focus/check`), not built.
+
+**Tomorrow's prep.** Each night with the brief, the agent prepares tomorrow's exercise: personal cues from the
+discharge record (operated side) and the last session (knee drifted inward, went past the cap, pain), plus how-to
+links found with Gemini + Google Search (needs search quota; otherwise a video-search link). Numbers come only
+from the guarded plan. `GET /api/prep`. Every session ends with a check-in question; the answer feeds the next
+decision.
 
 Submission and rehearsal checklist: `docs/SUBMISSION_CHECKLIST.md`.
 

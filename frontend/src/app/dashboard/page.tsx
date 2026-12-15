@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AgentReviewCard } from "@/components/AgentReviewCard";
 import { RomTrendChart } from "@/components/RomTrendChart";
 import { ScheduleCard } from "@/components/ScheduleCard";
+import { FocusPrepCard } from "@/components/FocusPrepCard";
 import { StreakCard } from "@/components/StreakCard";
 import { fetchDashboard } from "@/lib/api";
 import { EXERCISES, getPhaseForWeek } from "@/lib/exercises";
@@ -129,6 +130,7 @@ export default function DashboardPage() {
 
         <div className="space-y-4">
           <ScheduleCard patientId={data.profile.patient_id} week={data.profile.post_op_week} />
+          <FocusPrepCard patientId={data.profile.patient_id} week={data.profile.post_op_week} />
           <StreakCard
             patientId={data.profile.patient_id}
             streakDays={data.streakDays}

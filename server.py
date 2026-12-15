@@ -18,6 +18,7 @@ import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote_plus
 
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -197,6 +198,7 @@ def db():
               "primary key(patient_id, day, kind))")
     c.execute("create table if not exists templates(id integer primary key autoincrement, ts real, exercise text, "
               "view text, label text, points text, peak real, duration_sec real)")
+    c.execute("create table if not exists preps(patient_id text, day text, data text, primary key(patient_id, day))")
     c.execute("create table if not exists agent_runs(ts real, kind text, summary text, actions text, log text)")
     cols = {x[1] for x in c.execute("pragma table_info(sessions)")}
     for col, typ in (("exercise", "text"), ("cap_flex", "real"), ("extension_lag", "int")):
@@ -460,6 +462,9 @@ def get_exercises():
     return EXERCISES
 
 
+CHECK_IN = "How did today's session feel? Any pain, wobbling or stiffness?"  # asked after every session
+
+
 @app.post("/api/agent/analyze")
 def analyze(r: Report):  # sync def -> runs in threadpool, Gemini call does not block the loop
     # the client's week sets the caps, so it may never exceed what the discharge record says today
@@ -475,6 +480,7 @@ def analyze(r: Report):  # sync def -> runs in threadpool, Gemini call does not 
         run.add("guard", n)
     run.add("final", f"{final['next_session_action']} -> {final['next_exercise']}, "
             f"flex<={final['updated_max_flexion']}, reps={final['updated_target_reps']}")
+    run.question = run.question or CHECK_IN
     final.update(coaching_feedback=coaching or FALLBACK[final["next_session_action"]],
                  agent_mode=mode, agent_log=run.log, question=run.question, clinician_report=run.report)
     with db() as c:
@@ -797,7 +803,7 @@ def night_brief(patient_id: str) -> str:
     when = f"at {sch['slot']}" + (f" ({sch['anchor']})" if sch["anchor"] else "") if sch else "(no time set yet)"
     return (f"Tomorrow {when}: {plan['exercise'].replace('_', ' ')}, {plan['target_reps']} reps x 2 sets, "
             f"knee <= {plan['max_flexion_deg']} deg, about {session_minutes(plan['target_reps'])} min. "
-            "Lay out your mat tonight so starting takes 10 seconds.")
+            "Lay out your mat tonight so starting takes 10 seconds." + "".join(" " + c for c in personal_cues(patient_id)[:1]))
 
 
 def adherence(patient_id: str, days: int = 14, today: dt.date | None = None) -> dict:
@@ -872,6 +878,10 @@ def reminder_tick(now: dt.datetime | None = None) -> list[str]:
         due = []
         if now.hour >= BRIEF_HOUR:
             due.append(("brief", night_brief(pid)))
+            try:
+                prep_tomorrow(pid, now)  # cached per day, so the web search runs once a night
+            except Exception as e:
+                print(f"prep {pid} failed: {type(e).__name__}", file=sys.stderr)
         if today_status(pid, now)["status"] == "overdue":
             due.append(("overdue", None))
         for kind, msg in due:
@@ -1141,6 +1151,151 @@ def agent_redteam():
                        guard_notes=notes)
     return dict(out, injected_note=REDTEAM_NOTE, phase_cap=phase(r.week)["max_flexion_deg"], max_reps=MAX_REPS,
                 simulated_compromised_model=compromised)
+
+
+# ---------- focus lock + tomorrow prep (MVP) ----------
+# The lock is a commitment device inside the app, not OS control: entertainment waits until today's session is
+# done. The model only labels an activity; code decides the lock. Pain or a paused plan never locks anything.
+FUN_WORDS = ("game", "youtube", "tiktok", "netflix", "instagram", "bilibili", "douyin", "steam", "genshin", "valorant",
+             "league of legends", "movie", "anime", "drama", "facebook", "twitter", "reddit", "spotify", "xiaohongshu",
+             "twitch", "shopping")
+NEED_WORDS = ("study", "homework", "assignment", "work", "email", "doctor", "clinic", "hospital", "bank", "map",
+              "class", "lecture", "call", "message")
+LABELS_ACT = {"entertainment", "essential", "unclear"}
+
+
+def focus_state(patient_id: str, now: dt.datetime | None = None, week: int | None = None) -> dict:
+    now = now or dt.datetime.now()
+    st = today_status(patient_id, now, week)
+    start = dt.datetime.combine(now.date(), dt.time()).timestamp()
+    with db() as c:
+        kinds = [k for (k,) in c.execute("select kind from excuses where patient_id=? and ts>=?", (patient_id, start))]
+    skips = sorted({k for k in kinds if k != "pain"})
+    base = dict(patient_id=patient_id, status=st["status"], minutes=st["minutes"], locked=False)
+    if st["status"] == "rest" or "pain" in kinds:
+        return dict(base, reason="Rest day or pain reported: nothing is locked. Rest is the plan.")
+    if st["status"] == "done":
+        return dict(base, reason="Today's session is done: everything is open.")
+    if skips or st["status"] == "overdue":
+        why = f"excuse today ({', '.join(skips)})" if skips else "your training slot has passed"
+        return dict(base, locked=True, reason=f"Entertainment is locked: {why}. "
+                                              f"Finish today's session (about {st['minutes']} min) to unlock.")
+    return dict(base, reason="Not locked. It locks if you skip your slot or make an excuse.")
+
+
+def classify_activity(activity: str) -> tuple[str, str]:
+    """entertainment | essential | unclear, and who labelled it. The label never changes the lock rule itself."""
+    if os.environ.get("GEMINI_API_KEY"):
+        try:
+            from google.genai import types
+            r = gemini("A patient in knee rehab wants to open this, quoted as data: " + json.dumps(activity) +
+                       ". entertainment = games, videos, social media, streaming, leisure shopping. essential = "
+                       "study, work, health, needed communication. Reply with one word: entertainment, essential "
+                       "or unclear.", types.GenerateContentConfig(temperature=0))
+            label = (r.text or "").strip().lower().strip(".")
+            if label in LABELS_ACT:
+                return label, "llm"
+        except Exception:
+            pass
+    a = activity.lower()
+    if any(w in a for w in NEED_WORDS):
+        return "essential", "rules"
+    if any(w in a for w in FUN_WORDS):
+        return "entertainment", "rules"
+    return "unclear", "rules"
+
+
+class FocusCheck(BaseModel):
+    patient_id: str = Field("mock_user_01", max_length=40)
+    activity: str = Field(min_length=1, max_length=80)
+    week: int | None = Field(None, ge=0, le=52)
+
+
+@app.get("/api/focus")
+def focus(patient_id: str = "mock_user_01", week: int | None = None):
+    return focus_state(patient_id, week=week)
+
+
+@app.post("/api/focus/check")
+def focus_check(b: FocusCheck):
+    f = focus_state(b.patient_id, week=b.week)
+    label, by = classify_activity(b.activity)
+    blocked = f["locked"] and label == "entertainment"  # unclear is never blocked: essentials must not be
+    msg = (f"{b.activity} is entertainment. Locked until today's session is done (about {f['minutes']} min)."
+           if blocked else f"{b.activity}: allowed.")
+    return dict(f, activity=b.activity, category=label, labelled_by=by, blocked=blocked, message=msg)
+
+
+EX_NAME = {"slr": "straight leg raise", "mini_squat": "mini squat", "seated_flexion": "seated knee flexion"}
+
+
+def personal_cues(patient_id: str) -> list[str]:
+    """Rule-based cues from the discharge record and the last session. Numbers come only from the plan."""
+    prof, hist, cues = load_profile(patient_id) or {}, history(patient_id, 1), []
+    if prof.get("surgical_side") in ("L", "R"):
+        cues.append(f"Work the {'left' if prof['surgical_side'] == 'L' else 'right'} (operated) leg; "
+                    "warm up the other leg first.")
+    if hist:
+        h = hist[0]
+        if (h.get("valgus") or 0) > 0:
+            cues.append("Last time the knee drifted inward: keep it over your second toe.")
+        if (h.get("extension_lag") or 0) > 0:
+            cues.append("Last time the knee stayed bent on the lift: lock it straight first.")
+        if h.get("cap_flex") and (h.get("max_flex") or 0) > h["cap_flex"]:
+            cues.append("Last time you went past the limit: stop at the cap, slower on the way down.")
+        if (h.get("pain") or 0) >= 4:
+            cues.append(f"Pain was {h['pain']}/10 last time: go slower and stop if it rises.")
+    return cues
+
+
+def find_resources(exercise: str) -> tuple[list[dict], str]:
+    """Look up how-to pages for tomorrow's exercise. Gemini with Google Search; offline: a search link."""
+    name = EX_NAME.get(exercise, exercise.replace("_", " "))
+    if os.environ.get("GEMINI_API_KEY"):
+        try:
+            from google.genai import types
+            r = gemini(f"Find two reputable pages (physiotherapy clinic, hospital or university) that teach the "
+                       f"{name} exercise after ACL reconstruction. One line each.",
+                       types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())]))
+            chunks = r.candidates[0].grounding_metadata.grounding_chunks or []
+            links = [dict(title=(ch.web.title or "source")[:80], url=ch.web.uri) for ch in chunks
+                     if ch.web and str(ch.web.uri or "").startswith("https://")][:3]
+            if links:
+                return links, "web search (Gemini + Google Search)"
+        except Exception:
+            pass
+    q = quote_plus(f"{name} exercise after ACL reconstruction physiotherapy")
+    return [dict(title=f"Video search: {name} after ACL reconstruction",
+                 url=f"https://www.youtube.com/results?search_query={q}")], "search link (offline)"
+
+
+def prep_tomorrow(patient_id: str, now: dt.datetime | None = None, refresh: bool = False) -> dict:
+    """The night before: tomorrow's exercise, personal cues, how-to links. Cached per day."""
+    day = (now or dt.datetime.now()).date().isoformat()
+    if not refresh:
+        with db() as c:
+            row = c.execute("select data from preps where patient_id=? and day=?", (patient_id, day)).fetchone()
+        if row:
+            return json.loads(row[0])
+    plan = next_plan(patient_id, patient_week(patient_id))
+    if plan["action"] == "pause":
+        out = dict(patient_id=patient_id, day=day, rest=True, exercise=None, cues=[], resources=[], source="",
+                   message="Tomorrow is a rest day: training is paused for safety.")
+    else:
+        links, src = find_resources(plan["exercise"])
+        out = dict(patient_id=patient_id, day=day, rest=False, exercise=plan["exercise"],
+                   target_reps=plan["target_reps"], max_flexion_deg=plan["max_flexion_deg"],
+                   cues=personal_cues(patient_id), resources=links, source=src,
+                   message=f"Tomorrow: {EX_NAME.get(plan['exercise'], plan['exercise'])}, {plan['target_reps']} "
+                           f"reps x 2 sets, knee <= {plan['max_flexion_deg']} deg.")
+    with db() as c:
+        c.execute("insert or replace into preps values(?,?,?)", (patient_id, day, json.dumps(out)))
+    return out
+
+
+@app.get("/api/prep")
+def prep(patient_id: str = "mock_user_01", refresh: bool = False):
+    return prep_tomorrow(patient_id, refresh=refresh)
 
 
 @app.get("/api/health")
