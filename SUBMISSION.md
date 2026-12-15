@@ -47,6 +47,8 @@ Optional, for the live LLM paths: set `GEMINI_API_KEY` in the environment before
 ## Materials
 
 - Pitch deck: submitted with this form (PDF).
+- Project proposal (Word): [docs/KinePilot_Proposal.docx](docs/KinePilot_Proposal.docx).
+- Demo script and video shot list: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 - Full documentation: [README.md](README.md) (design, safety, API, privacy, clinical references).
 - Tests and validation: [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md). Every check below passes on `main`:
 
