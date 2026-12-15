@@ -74,7 +74,7 @@ assert o1["post_op_week"] == 1 and "seated_flexion" not in {p["exercise"] for p 
 assert c.post("/api/onboarding", files={"file": ("x.pdf", b"not a pdf", "application/pdf")}).status_code == 400
 # dashboard + streak + nudge preview (no channel env configured in tests)
 post(patient_id="ob"); dsh = c.get("/api/dashboard", params={"patient_id": "ob"}).json()
-assert dsh["streakDays"] == 1 and dsh["streakCalendar"][-1]["isToday"] and dsh["streakCalendar"][-1]["completed"] and dsh["profile"]["patient_id"] == "ob"
+assert dsh["streakDays"] == 1 and dsh["streakCalendar"][-1]["isToday"] and dsh["streakCalendar"][-1]["completed"] and dsh["profile"]["patient_id"] == "ob" and dsh["totalSessions"] == len(dsh["history"]) == 1
 import datetime as dt
 assert server.streak("ob", dt.date.today() + dt.timedelta(days=1))[0] == 1  # yesterday counts: at risk, not lost
 assert server.streak("ob", dt.date.today() + dt.timedelta(days=2))[0] == 0
@@ -264,4 +264,6 @@ assert not p["rest"] and p["resources"][0]["url"].startswith("https://") and any
 assert p["max_flexion_deg"] <= server.phase(4)["max_flexion_deg"]
 assert c.get("/api/prep", params={"patient_id": "fx"}).json() == p           # cached for the day
 assert "inward" in server.night_brief("fx")
+d = post(patient_id="fx", pain_score=8)                                       # a pause after prep was cached
+assert d["question"] != server.CHECK_IN and c.get("/api/prep", params={"patient_id": "fx"}).json()["rest"] is True
 print("FOCUS+PREP OK")

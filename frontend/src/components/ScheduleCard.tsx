@@ -57,6 +57,7 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
     try {
       setToday(await saveSchedule(patientId, slot, anchor.trim().slice(0, 40)));
       setReply(`Locked in: every day at ${slot}${anchor ? `, ${anchor}` : ""}.`);
+      window.dispatchEvent(new Event("kp:focus-changed"));
     } catch {
       setReply("Could not save. Is the backend running?");
     }
@@ -67,6 +68,7 @@ export function ScheduleCard({ patientId, week }: { patientId: string; week: num
       const r = await sendExcuse(patientId, kind, kind === "pain" ? pain : undefined, week);
       setReply(r.message);
       emitCoachCue("agent", r.message, r.safety_alert);
+      window.dispatchEvent(new Event("kp:focus-changed")); // Focus Lock card re-reads its state
     } catch {
       setReply("Could not reach the backend.");
     }

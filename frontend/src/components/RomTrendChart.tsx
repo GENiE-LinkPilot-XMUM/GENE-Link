@@ -26,11 +26,14 @@ const INK = "#191919";
 const INK_2 = "#666666";
 
 export function RomTrendChart({ history }: Props) {
+  const seen: Record<string, number> = {};
   const data = history.map((item, idx) => {
     const d = new Date(item.ts * 1000);
     const cap = item.cap_flex ?? getPhaseForWeek(item.week).max_flexion_deg;
+    const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) || `S${idx + 1}`;
+    seen[day] = (seen[day] ?? 0) + 1;
     return {
-      label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) || `S${idx + 1}`,
+      label: seen[day] > 1 ? `${day} #${seen[day]}` : day, // two sessions on one day stay apart
       peakAngle: Math.round(item.max_flex),
       safeCap: cap,
       exercise: item.exercise ? EXERCISES[item.exercise].shortName : "Rehab",

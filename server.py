@@ -463,6 +463,7 @@ def get_exercises():
 
 
 CHECK_IN = "How did today's session feel? Any pain, wobbling or stiffness?"  # asked after every session
+CHECK_IN_REST = "Training is paused. How does the knee feel now, and is the pain settling?"
 
 
 @app.post("/api/agent/analyze")
@@ -480,7 +481,7 @@ def analyze(r: Report):  # sync def -> runs in threadpool, Gemini call does not 
         run.add("guard", n)
     run.add("final", f"{final['next_session_action']} -> {final['next_exercise']}, "
             f"flex<={final['updated_max_flexion']}, reps={final['updated_target_reps']}")
-    run.question = run.question or CHECK_IN
+    run.question = run.question or (CHECK_IN_REST if final["next_session_action"] == "pause" else CHECK_IN)
     final.update(coaching_feedback=coaching or FALLBACK[final["next_session_action"]],
                  agent_mode=mode, agent_log=run.log, question=run.question, clinician_report=run.report)
     with db() as c:
@@ -654,7 +655,9 @@ def dashboard(patient_id: str = "mock_user_01"):
     if not profile:  # frontend then composes /api/next + /api/history + /api/decisions with its local profile
         raise HTTPException(404, "no onboarding profile yet")
     n, cal = streak(patient_id)
-    return dict(profile=profile, nextPlan=next_plan(patient_id, profile["post_op_week"]),
+    with db() as c:
+        total = c.execute("select count(*) from sessions where patient_id=?", (patient_id,)).fetchone()[0]
+    return dict(profile=profile, nextPlan=next_plan(patient_id, profile["post_op_week"]), totalSessions=total,
                 history=list(reversed(history(patient_id))), decisions=decisions(patient_id),
                 streakDays=n, weeklyGoalDays=5, streakCalendar=cal)
 
@@ -1177,7 +1180,7 @@ def focus_state(patient_id: str, now: dt.datetime | None = None, week: int | Non
     if st["status"] == "done":
         return dict(base, reason="Today's session is done: everything is open.")
     if skips or st["status"] == "overdue":
-        why = f"excuse today ({', '.join(skips)})" if skips else "your training slot has passed"
+        why = f"excuse today ({', '.join(k.replace('_', ' ') for k in skips)})" if skips else "your training slot has passed"
         return dict(base, locked=True, reason=f"Entertainment is locked: {why}. "
                                               f"Finish today's session (about {st['minutes']} min) to unlock.")
     return dict(base, reason="Not locked. It locks if you skip your slot or make an excuse.")
@@ -1272,21 +1275,22 @@ def find_resources(exercise: str) -> tuple[list[dict], str]:
 def prep_tomorrow(patient_id: str, now: dt.datetime | None = None, refresh: bool = False) -> dict:
     """The night before: tomorrow's exercise, personal cues, how-to links. Cached per day."""
     day = (now or dt.datetime.now()).date().isoformat()
+    plan = next_plan(patient_id, patient_week(patient_id))
     if not refresh:
         with db() as c:
             row = c.execute("select data from preps where patient_id=? and day=?", (patient_id, day)).fetchone()
-        if row:
+        if row and json.loads(row[0]).get("plan_ts") == plan.get("ts"):  # a newer decision (e.g. a pause) rebuilds it
             return json.loads(row[0])
-    plan = next_plan(patient_id, patient_week(patient_id))
     if plan["action"] == "pause":
-        out = dict(patient_id=patient_id, day=day, rest=True, exercise=None, cues=[], resources=[], source="",
+        out = dict(patient_id=patient_id, day=day, plan_ts=plan.get("ts"), rest=True, exercise=None, cues=[],
+                   resources=[], source="",
                    message="Tomorrow is a rest day: training is paused for safety.")
     else:
         links, src = find_resources(plan["exercise"])
-        out = dict(patient_id=patient_id, day=day, rest=False, exercise=plan["exercise"],
+        out = dict(patient_id=patient_id, day=day, plan_ts=plan.get("ts"), rest=False, exercise=plan["exercise"],
                    target_reps=plan["target_reps"], max_flexion_deg=plan["max_flexion_deg"],
                    cues=personal_cues(patient_id), resources=links, source=src,
-                   message=f"Tomorrow: {EX_NAME.get(plan['exercise'], plan['exercise'])}, {plan['target_reps']} "
+                   message=f"Next session: {EX_NAME.get(plan['exercise'], plan['exercise'])}, {plan['target_reps']} "
                            f"reps x 2 sets, knee <= {plan['max_flexion_deg']} deg.")
     with db() as c:
         c.execute("insert or replace into preps values(?,?,?)", (patient_id, day, json.dumps(out)))

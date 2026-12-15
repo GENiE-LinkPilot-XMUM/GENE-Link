@@ -14,8 +14,13 @@ export function FocusPrepCard({ patientId, week }: { patientId: string; week: nu
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
-    fetchFocus(patientId, week).then(setFocus).catch(() => setOffline(true));
-    fetchPrep(patientId).then(setPrep).catch(() => undefined);
+    const load = () => {
+      fetchFocus(patientId, week).then(setFocus).catch(() => setOffline(true));
+      fetchPrep(patientId).then(setPrep).catch(() => undefined);
+    };
+    load();
+    window.addEventListener("kp:focus-changed", load);
+    return () => window.removeEventListener("kp:focus-changed", load);
   }, [patientId, week]);
 
   async function ask() {

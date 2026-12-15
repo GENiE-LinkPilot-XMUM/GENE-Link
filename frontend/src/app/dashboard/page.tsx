@@ -98,11 +98,15 @@ export default function DashboardPage() {
           <small className="text-[#86868b]">Latest Peak ROM</small>
         </div>
         <div className="kp-card p-3 text-center">
-          <b className="block text-[24px]">{data.history.length}</b>
+          <b className="block text-[24px]">{data.totalSessions ?? data.history.length}</b>
           <small className="text-[#86868b]">Total Sessions</small>
         </div>
         <div className="kp-card p-3 text-center">
-          <b className="block text-[20px] text-[#16a34a]">Active</b>
+          {data.nextPlan.action === "pause" ? (
+            <b className="block text-[20px] text-[#dc2626]">Paused</b>
+          ) : (
+            <b className="block text-[20px] text-[#16a34a]">Active</b>
+          )}
           <small className="text-[#86868b]">Safety guard: pauses if pain ≥ 6/10</small>
         </div>
       </div>
