@@ -7,6 +7,24 @@ the final word.
 
 > **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
+## Quick start for judges (one command)
+
+Needs Python 3.10+ and Node.js 20+. Works without any API key (rule planners take over).
+
+- Windows: double-click `start.bat`
+- macOS / Linux: `sh start.sh`
+
+Then open http://localhost:3000. Demo path: **Today** -> **Train** (pick *Simulated Pose*, enter pain 8 to see training pause) -> **Clinician** (press *Run now* on the care agent, then *Red-team test*).
+Optional: set `GEMINI_API_KEY` to use the Gemini agent instead of the rule planner.
+
+**MCP (Claude Desktop / Claude Code):** add this to the MCP config, with the absolute path to this folder:
+
+```json
+{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/GENE-Link/mcp_server.py"] } } }
+```
+
+Then ask Claude, for example: "Which patients need attention today?" (14 tools: triage, history, decisions, run the care agent).
+
 ## Why it matters
 
 After ACL reconstruction, recovery depends on months of daily home exercise, and that is where patients drift:
