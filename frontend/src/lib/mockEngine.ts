@@ -147,13 +147,20 @@ export function resetLocalState(): LocalDemoState {
   return def;
 }
 
+function localDateIso(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function computeStreak(history: SessionHistoryItem[]): {
   streakDays: number;
   calendar: StreakDay[];
 } {
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const completedDates = new Set(
-    history.map((h) => new Date(h.ts * 1000).toISOString().slice(0, 10))
+    history.map((h) => localDateIso(new Date(h.ts * 1000)))
   );
 
   const calendar: StreakDay[] = [];
@@ -161,7 +168,7 @@ export function computeStreak(history: SessionHistoryItem[]): {
   for (let offset = 6; offset >= 0; offset--) {
     const d = new Date(today);
     d.setDate(today.getDate() - offset);
-    const iso = d.toISOString().slice(0, 10);
+    const iso = localDateIso(d);
     calendar.push({
       label: dayNames[d.getDay()],
       dateIso: iso,
@@ -238,6 +245,14 @@ export function runMockAgentAnalysis(payload: SessionReportPayload): AgentAnalys
           : payload.pain_score >= 4
             ? "pain>=4"
             : "completion<70%";
+  } else if (
+    typeof payload.template_score === "number" &&
+    (payload.template_reps ?? 0) > 0 &&
+    payload.template_score < 60
+  ) {
+    // Mirrors server.py decide(): movement drift from recorded reference rep is a soft signal after safety rules.
+    action = "downgrade";
+    reason = "template_match<60";
   }
 
   let updatedFlex = Math.min(cap, Math.round(payload.cap_flexion_deg) + 5);

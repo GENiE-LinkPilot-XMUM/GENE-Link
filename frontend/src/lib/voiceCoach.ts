@@ -10,6 +10,30 @@ const CUE_MESSAGES: Record<FaultReason | "rep_done" | "session_start", string> =
 
 export type CoachCueKey = FaultReason | "rep_done" | "session_start" | "agent" | "guide";
 export const COACH_CUE_EVENT = "kp-coach-cue";
+export const VOICE_MUTE_EVENT = "kp-voice-mute-change";
+const VOICE_STORAGE_KEY = "kinepilot_voice_enabled";
+
+export function isVoiceEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(VOICE_STORAGE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setVoiceEnabled(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VOICE_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+  if (!enabled && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+  window.dispatchEvent(new CustomEvent(VOICE_MUTE_EVENT, { detail: { enabled } }));
+}
 
 export function emitCoachCue(key: CoachCueKey, text: string, alert = false): void {
   if (typeof window === "undefined") return;
@@ -21,17 +45,15 @@ export function emitCoachCue(key: CoachCueKey, text: string, alert = false): voi
  * inference never floods the speech queue.
  */
 export class VoiceCoach {
-  private enabled = true;
   private lastSpokenAt: Record<string, number> = {};
   private readonly cooldownMs = 3800;
 
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
-    if (!enabled) this.stop();
+    setVoiceEnabled(enabled);
   }
 
   isEnabled(): boolean {
-    return this.enabled;
+    return isVoiceEnabled();
   }
 
   speakCue(key: FaultReason | "rep_done" | "session_start", customText?: string): void {
@@ -42,7 +64,7 @@ export class VoiceCoach {
     const minInterval = key === "rep_done" ? 1400 : this.cooldownMs;
     if (now - last < minInterval) return;
 
-    const canSpeak = this.enabled && "speechSynthesis" in window;
+    const canSpeak = isVoiceEnabled() && "speechSynthesis" in window;
     // Avoid overlapping long fault cues with minor rep cues
     if (key === "rep_done" && canSpeak && window.speechSynthesis.speaking) return;
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { uploadMedicalRecordPdf } from "@/lib/api";
+import { getApiModePreference, syncProfile, uploadMedicalRecordPdf } from "@/lib/api";
 import { EXERCISES, getPhaseForWeek } from "@/lib/exercises";
 import { loadLocalState } from "@/lib/mockEngine";
 import { PatientProfile } from "@/lib/types";
@@ -12,18 +12,74 @@ const SAMPLE_PRESETS = [
     label: "Simulated Case A · Post-Op Week 2 (Early Protection)",
     fileName: "Simulated_ACL_Week2_Left_Discharge.pdf",
     week: 2,
+    lines: [
+      "SIMULATED ACL RECONSTRUCTION DISCHARGE SUMMARY (DEMO ONLY)",
+      "Patient Name: Alex Tan (Simulated)",
+      "Post-op Week: 2",
+      "Surgical Side: Left",
+      "Graft Type: Hamstring Autograft (Left ACL-R)",
+      "- Early protection phase: gentle SLR without extension lag",
+      "- Avoid deep knee flexion and pivoting",
+    ],
   },
   {
     label: "Simulated Case B · Post-Op Week 4 (Controlled ROM)",
     fileName: "Simulated_ACL_Week4_Left_Discharge.pdf",
     week: 4,
+    lines: [
+      "SIMULATED ACL RECONSTRUCTION DISCHARGE SUMMARY (DEMO ONLY)",
+      "Patient Name: Alex Tan (Simulated)",
+      "Post-op Week: 4",
+      "Surgical Side: Left",
+      "Graft Type: Hamstring Autograft (Left ACL-R)",
+      "- Controlled ROM phase: track knee over toes during mini squats",
+      "- No pivoting, jumping, or open-chain heavy resistance",
+    ],
   },
   {
     label: "Simulated Case C · Post-Op Week 7 (Progressive Load)",
     fileName: "Simulated_ACL_Week7_Right_Patellar.pdf",
     week: 7,
+    lines: [
+      "SIMULATED ACL RECONSTRUCTION DISCHARGE SUMMARY (DEMO ONLY)",
+      "Patient Name: Jordan Lim (Simulated)",
+      "Post-op Week: 7",
+      "Surgical Side: Right",
+      "Graft Type: BTB Patellar Tendon Autograft (Right ACL-R)",
+      "- Progressive loading phase: monitor anterior knee pain during squats",
+      "- Stop if sharp pain or swelling increases",
+    ],
   },
 ];
+
+/** Build a minimal valid PDF 1.4 file in memory so server.py's pypdf extractor parses one-click cases for real. */
+function buildSimulatedPdfFile(lines: string[], fileName: string): File {
+  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const stream =
+    "BT\n/F1 12 Tf\n50 750 Td\n16 TL\n" +
+    lines.map((line, i) => (i === 0 ? `(${esc(line)}) Tj` : `T* (${esc(line)}) Tj`)).join("\n") +
+    "\nET\n";
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+    "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    `5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefOffset = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return new File([pdf], fileName, { type: "application/pdf" });
+}
 
 export default function OnboardingPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -31,20 +87,32 @@ export default function OnboardingPage() {
   const [uploading, setUploading] = useState(false);
   const [sourceTag, setSourceTag] = useState<"live" | "mock" | null>(null);
   const [parserTag, setParserTag] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [selectedFileName, setSelectedFileName] = useState("");
 
   useEffect(() => {
+    let alive = true;
     setProfile(loadLocalState().profile);
+    syncProfile().then((p) => {
+      if (alive) setProfile(p);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const processFile = async (file: File, weekHint?: number) => {
     setUploading(true);
+    setFallbackNotice(null);
     setSelectedFileName(file.name);
     try {
       const res = await uploadMedicalRecordPdf(file, weekHint);
       setProfile(res.profile);
       setSourceTag(res.source);
       setParserTag(res.parser);
+      if (res.source === "mock" && getApiModePreference() !== "mock") {
+        setFallbackNotice("Backend was unreachable or rejected the file — parsed locally (not saved to server DB).");
+      }
     } finally {
       setUploading(false);
     }
@@ -52,16 +120,13 @@ export default function OnboardingPage() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) processFile(file);
   };
 
-  const handleRunSample = (fileName: string, week: number) => {
-    const fakePdf = new File(
-      [`Simulated ACL Post-Op Discharge Summary — Week ${week} (No real PII/PNC)`],
-      fileName,
-      { type: "application/pdf" }
-    );
-    processFile(fakePdf, week);
+  const handleRunSample = (sample: (typeof SAMPLE_PRESETS)[number]) => {
+    const validPdf = buildSimulatedPdfFile(sample.lines, sample.fileName);
+    processFile(validPdf, sample.week);
   };
 
   if (!profile) {
@@ -107,6 +172,11 @@ export default function OnboardingPage() {
           <p className="text-[12px] text-[#b45309] m-0">
             Simulated records only — never upload real patient PII or confidential medical records.
           </p>
+          {fallbackNotice && (
+            <p role="status" className="text-[12px] text-[#b45309] bg-[#fffbeb] border border-[#fde68a] rounded-[8px] px-2.5 py-2 m-0">
+              {fallbackNotice}
+            </p>
+          )}
         </div>
 
         <div className="kp-card p-4 space-y-2">
@@ -117,7 +187,7 @@ export default function OnboardingPage() {
                 key={sample.fileName}
                 type="button"
                 disabled={uploading}
-                onClick={() => handleRunSample(sample.fileName, sample.week)}
+                onClick={() => handleRunSample(sample)}
                 className="w-full text-left rounded-[8px] border border-[#ddd] bg-[#f6f6f4] px-3 py-2 text-[13px] hover:bg-[#ecece9] transition-colors cursor-pointer"
               >
                 <div className="font-medium text-[#1d1d1f]">{sample.label}</div>

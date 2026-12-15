@@ -15,12 +15,21 @@ export function FocusPrepCard({ patientId, week }: { patientId: string; week: nu
 
   useEffect(() => {
     const load = () => {
-      fetchFocus(patientId, week).then(setFocus).catch(() => setOffline(true));
+      fetchFocus(patientId, week)
+        .then((f) => {
+          setFocus(f);
+          setOffline(false);
+        })
+        .catch(() => setOffline(true));
       fetchPrep(patientId).then(setPrep).catch(() => undefined);
     };
     load();
     window.addEventListener("kp:focus-changed", load);
-    return () => window.removeEventListener("kp:focus-changed", load);
+    window.addEventListener("kinepilot-mode-change", load);
+    return () => {
+      window.removeEventListener("kp:focus-changed", load);
+      window.removeEventListener("kinepilot-mode-change", load);
+    };
   }, [patientId, week]);
 
   async function ask() {

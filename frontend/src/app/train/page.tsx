@@ -12,6 +12,7 @@ import {
   fetchDashboard,
   fetchNextPlan,
   fetchReference,
+  getApiModePreference,
   saveReference,
   submitSessionForAnalysis,
   syncProfile,
@@ -56,6 +57,7 @@ export default function TrainPage() {
   const [pauseAck, setPauseAck] = useState(false); // after a guardrail pause, training needs explicit consent
   const [followUpAnswer, setFollowUpAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [offlineFallback, setOfflineFallback] = useState(false);
   const [analysis, setAnalysis] = useState<AgentAnalysisResponse | null>(null);
 
   // Reference standard: one recorded rep that later reps are compared against.
@@ -107,8 +109,10 @@ export default function TrainPage() {
   }, [exercise]);
 
   const handleRecordReference = () => {
+    if (!sourceReady || isRecording || sourceMode === "synthetic") return;
     setRefMode(true);
     setAnalysis(null);
+    setOfflineFallback(false);
     setShowVasForm(false);
     setKeyframes([]);
     setMatches([]);
@@ -123,6 +127,16 @@ export default function TrainPage() {
     setIsRecording(false);
     setStatusText("Reference recording cancelled.");
   };
+
+  const handleSourceReadyChange = useCallback((ready: boolean) => {
+    setSourceReady(ready);
+    if (!ready) {
+      setRefMode((prev) => {
+        if (prev) setIsRecording(false);
+        return false;
+      });
+    }
+  }, []);
 
   const handleRepCaptured = useCallback(
     async (rep: RepCapture) => {
@@ -180,6 +194,7 @@ export default function TrainPage() {
 
   const handleStart = () => {
     setAnalysis(null);
+    setOfflineFallback(false);
     setShowVasForm(false);
     setKeyframes([]);
     setMatches([]);
@@ -191,6 +206,7 @@ export default function TrainPage() {
   };
 
   const handleFinish = () => {
+    if (refMode) return;
     setIsRecording(false);
     setShowVasForm(true);
     const count = telemetry?.counters.reps ?? 0;
@@ -231,12 +247,18 @@ export default function TrainPage() {
         template_reps: flow?.reps ?? 0,
       });
 
+      const fellBackOffline = res.agent_mode === "mock" && getApiModePreference() !== "mock";
+      setOfflineFallback(fellBackOffline);
       setAnalysis(res);
       setShowVasForm(false);
       setFollowUpAnswer("");
       setPauseAck(false); // consent is per session
       await loadPlanAndHistory(week);
-      setStatusText("Submitted.");
+      setStatusText(
+        fellBackOffline
+          ? "Backend unreachable — evaluated locally in offline mode (not saved to server DB)."
+          : "Submitted."
+      );
     } catch (err) {
       setStatusText(`Submission failed: ${err instanceof Error ? err.message : "unknown"}`);
     } finally {
@@ -278,7 +300,7 @@ export default function TrainPage() {
           onRepCaptured={handleRepCaptured}
           onStatusChange={setStatusText}
           onSourceModeChange={setSourceMode}
-          onSourceReady={setSourceReady}
+          onSourceReady={handleSourceReadyChange}
         />
 
         {/* Exact 5-column .stats strip from web/index.html & web/style.css */}
@@ -332,7 +354,14 @@ export default function TrainPage() {
           matches={matches}
           lastTrace={lastTrace}
           refMode={refMode}
-          referenceDisabled={sourceMode === "synthetic"}
+          referenceDisabled={sourceMode === "synthetic" || !sourceReady || isRecording}
+          referenceDisabledReason={
+            sourceMode === "synthetic"
+              ? "Unavailable in Simulated Pose — record from the camera or a preset video."
+              : !sourceReady
+                ? "Enable the camera or load a video first to record a reference rep."
+                : "Finish the current session before re-recording the reference."
+          }
           onRecordReference={handleRecordReference}
           onCancelReference={handleCancelReference}
         />
@@ -492,7 +521,7 @@ export default function TrainPage() {
           <button
             type="button"
             onClick={handleFinish}
-            disabled={!isRecording}
+            disabled={!isRecording || refMode}
             className="kp-btn flex-1"
           >
             Finish &amp; Submit
@@ -532,6 +561,11 @@ export default function TrainPage() {
         )}
 
         {/* #result card */}
+        {offlineFallback && (
+          <p role="status" className="text-[12px] text-[#b45309] bg-[#fffbeb] border border-[#fde68a] rounded-[8px] px-2.5 py-2 m-0">
+            Backend was unreachable — evaluated with the local offline safety guardrail (not saved to the server database).
+          </p>
+        )}
         {analysis && <AgentReviewCard analysis={analysis} compact announce />}
 
         {/* Recent History matching web/index.html h3 + ul#history */}
