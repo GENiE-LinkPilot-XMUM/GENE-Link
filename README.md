@@ -121,6 +121,19 @@ Set `KINEPILOT_DB` to choose the SQLite file (default `kinepilot.db` next to `se
 Big Fat Fish (`frontend/src/components/PixelPet.tsx`) shows every voice cue as a mood and speech bubble,
 reads the agent's coaching aloud, and speaks page guidance when tapped.
 
+## Before you merge (every PR)
+
+Start from the latest `main` (`git pull`) so you never undo someone's fix in a merge conflict. Then:
+
+```
+python tests.py && python test_mcp.py && python verify.py && python parity.py
+cd frontend && npx tsc --noEmit && npm run test:fsm && npm run build && cd ..
+python smoke_ui.py        # opens every page in headless Chrome, checks the key content, saves screenshots
+```
+
+All must pass. Then open the PNGs in `smoke_out/` and look: the tests check content, not how it looks.
+What each check guards: `docs/SUBMISSION_CHECKLIST.md`.
+
 ## License
 
 MIT
