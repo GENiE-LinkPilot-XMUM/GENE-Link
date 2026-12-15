@@ -1,4 +1,4 @@
-# KinePilot — GENIE-LINK
+# KinePilot, by Team GENE-Link
 
 An AI agent for ACL rehabilitation adherence: it reads the discharge summary, owns the weekly plan,
 watches the patient perform the exercises through a browser camera, compares every rep against a
