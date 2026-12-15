@@ -737,6 +737,16 @@ export function RehabCameraCanvas({
           {liveBadge.detectedSide} · Cap {capAngleDeg}°
         </div>
 
+        {/* Idle hint: a black box with no words is the first thing a patient sees */}
+        {sourceMode === "camera" && !isRecording && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 px-6 text-center text-white">
+            <p className="m-0 text-[16px] font-semibold">Stand back so your whole leg is in view</p>
+            <p className="m-0 mt-1 text-[13px] text-white/75">
+              Then press Start Session. Video is analysed on this device and never uploaded.
+            </p>
+          </div>
+        )}
+
         {/* Preset Video Missing Helper */}
         {presetMissing && sourceMode === "preset" && (
           <div className="absolute inset-0 bg-black/85 text-white flex flex-col items-center justify-center p-6 text-center">

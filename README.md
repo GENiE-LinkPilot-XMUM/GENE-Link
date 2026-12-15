@@ -16,7 +16,8 @@ at home and the clinician:
 | Agent | Plans the next session from history and pain, **inside** limits it cannot exceed |
 | Clinician | Triage of who needs attention and why, with the audit trail behind every decision; also as MCP tools for any AI assistant |
 
-**Safety by construction.** The LLM never sets a number. Caps and reps come from code; the agent may only be as
+**Safety by construction.** The LLM never sets a number, and neither does the browser: the post-op week that sets
+the caps can never exceed the discharge record. Caps and reps come from code; the agent may only be as
 conservative as the rules or more. `verify.py` checks this on every combination of a bounded input domain
 (~5.7M cases), and planted bugs make it fail.
 
@@ -34,8 +35,8 @@ python seed_demo.py && python server.py          # backend + 10-day simulated st
 cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
 ```
 
-1. **Dashboard**: Alex's 10-day streak, ROM rising under the cap, daily slot, excuse buttons.
-2. **Rehab** with *Simulated Pose* (no camera needed): reps counted, fault injected, fish warns; submit pain 8 and the guardrail pauses.
+1. **Today** (home): Alex's 10-day streak, ROM rising under the cap, daily slot, excuse buttons.
+2. **Train** with *Simulated Pose* (no camera needed): reps counted, fault injected, fish warns; submit pain 8 and the guardrail pauses.
 3. **Clinician**: Mei (paused, pain rising) and Sam (4 excuses) flagged, with decision logs.
 
 ## Author

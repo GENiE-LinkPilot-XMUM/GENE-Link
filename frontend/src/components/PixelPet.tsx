@@ -26,6 +26,7 @@ const GUIDE: Record<string, string> = {
   "/onboarding": "Hi, I'm Big Fat Fish! Upload your discharge PDF and I'll set your safe limits for this week.",
   "/train": "Get your whole body in the camera. I'll shout if your knee drifts or you pass your safe angle.",
   "/dashboard": "Here's your streak and range of motion. Don't let the streak sink!",
+  "/clinician": "These patients need a look today. Open their decisions to see why the agent paused or slowed them.",
 };
 
 // 20x13 sprite, fish faces right. o outline, b body, l belly, f fin, w eye shine, e eye, p blush, m mouth

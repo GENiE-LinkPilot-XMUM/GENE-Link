@@ -11,9 +11,9 @@ import {
 } from "@/lib/api";
 
 const NAV_ITEMS = [
-  { href: "/train", label: "Rehab" },
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/onboarding", label: "Onboarding" },
+  { href: "/dashboard", label: "Today" },
+  { href: "/train", label: "Train" },
+  { href: "/onboarding", label: "My record" },
   { href: "/clinician", label: "Clinician" },
 ];
 
@@ -45,7 +45,7 @@ export function Navbar() {
     <header className="bg-white border-b border-[#ddd] px-6 py-3.5">
       <div className="max-w-[1100px] mx-auto flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-4">
-          <Link href="/train" className="text-[20px] font-bold tracking-tight text-[#1d1d1f] m-0">
+          <Link href="/dashboard" className="text-[20px] font-bold tracking-tight text-[#1d1d1f] m-0">
             KinePilot
           </Link>
           <span className="text-[13px] text-[#86868b]">
@@ -56,7 +56,7 @@ export function Navbar() {
         <div className="flex items-center gap-3">
           <nav className="flex items-center gap-1">
             {NAV_ITEMS.map(({ href, label }) => {
-              const active = pathname === href || (pathname === "/" && href === "/train");
+              const active = pathname === href || (pathname === "/" && href === "/dashboard");
               return (
                 <Link
                   key={href}

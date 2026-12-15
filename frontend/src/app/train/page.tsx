@@ -99,7 +99,7 @@ export default function TrainPage() {
     setIsRecording(false);
     setShowVasForm(true);
     const count = telemetry?.counters.reps ?? 0;
-    setStatusText(`Completed ${count} reps. Rate your pain (VAS 0–10) and submit.`);
+    setStatusText(`Completed ${count} reps. How much does your knee hurt right now (0 = none, 10 = worst)? Then submit.`);
   };
 
   const handleKeyframe = useCallback((kf: ErrorKeyframe) => {
@@ -233,18 +233,17 @@ export default function TrainPage() {
 
       {/* Right aside (320px) matching web/index.html control order */}
       <aside className="space-y-3">
-        <label className="block">
-          <span className="text-[14px]">Post-Op Week</span>
-          <input
-            type="number"
-            min={0}
-            max={52}
-            disabled={isRecording}
-            value={week}
-            onChange={(e) => handleWeekChange(Number(e.target.value) || 0)}
-            className="kp-input"
-          />
-        </label>
+        {/* Patient-facing summary: what to do now, in plain words. Week comes from the discharge record. */}
+        <div className="kp-card p-3 space-y-0.5" aria-live="polite">
+          <div className="text-[12px] text-[#86868b]">
+            Today · post-op week {week} · {phase.phase_label.split("·")[1]?.trim() ?? ""}
+          </div>
+          <div className="text-[17px] font-semibold">{exSpec.name}</div>
+          <div className="text-[14px]">
+            {targetReps} reps · {exercise === "slr" ? "lift your leg" : "bend your knee"} up to{" "}
+            <b>{activeCap}°</b>, no further
+          </div>
+        </div>
 
         <label className="block">
           <span className="text-[14px]">Exercise</span>
@@ -287,6 +286,21 @@ export default function TrainPage() {
           </summary>
           <div className="mt-2 space-y-2.5 pl-1">
             <label className="block">
+              <span>Demo: post-op week</span>
+              <input
+                type="number"
+                min={0}
+                max={52}
+                disabled={isRecording}
+                value={week}
+                onChange={(e) => handleWeekChange(Number(e.target.value) || 0)}
+                className="kp-input !text-[13px]"
+              />
+              <span className="text-[11px] text-[#86868b]">
+                The server never plans above the week in your discharge record.
+              </span>
+            </label>
+            <label className="block">
               <span>Surgical Leg</span>
               <select
                 value={preferredSide}
@@ -320,10 +334,9 @@ export default function TrainPage() {
 
         {/* .plan text */}
         <p className="text-[#555] text-[14px] m-0">
-          {plan?.source === "agent" ? "Agent Plan" : "Phase Default"}: <b>{exSpec.shortName}</b> ·
-          Cap {activeCap}° · {targetReps} reps
+          {plan?.source === "agent" ? "Plan set by your coaching agent after your last session." : "Starting plan for your recovery phase."}
           {plan?.action === "pause"
-            ? ". ⚠ Last session triggered safety pause: rest and consult clinician (conservative demo plan shown)."
+            ? " ⚠ Your last session triggered a safety pause: rest and talk to your clinician before training again."
             : ""}
         </p>
         {plan?.action === "pause" && (
@@ -378,7 +391,7 @@ export default function TrainPage() {
         {showVasForm && (
           <div className="kp-card p-3 space-y-2.5 border border-[#ddd]">
             <label className="block text-[14px]">
-              Pain Self-Report (VAS 0–10):{" "}
+              Pain right now (0–10):{" "}
               <b className={painScore >= 6 ? "text-[#dc2626]" : ""}>{painScore}</b>
               <div className="flex items-center gap-2 mt-1">
                 <input
@@ -419,7 +432,7 @@ export default function TrainPage() {
                     month: "short",
                     day: "numeric",
                   })}{" "}
-                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · VAS {r.pain} →{" "}
+                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · pain {r.pain} →{" "}
                   <b>{r.action}</b>
                 </li>
               ))
