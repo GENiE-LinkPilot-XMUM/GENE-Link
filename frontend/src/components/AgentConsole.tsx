@@ -78,6 +78,11 @@ export function AgentConsole({ onRan }: { onRan?: () => void }) {
             {busy === "agent" ? "Running…" : "Run now"}
           </button>
         </div>
+        {busy === "agent" && (
+          <p className="text-[12px] text-[#86868b] m-0">
+            The agent is reviewing every patient and planning with Gemini. This takes about 30 seconds.
+          </p>
+        )}
         {run ? (
           <>
             <div className="text-[12px] text-[#555]">
