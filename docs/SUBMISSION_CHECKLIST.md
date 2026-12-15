@@ -20,14 +20,14 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 
 1. `python server.py` and `cd frontend && npm run dev`. Open http://localhost:3000.
 2. Onboarding: upload `samples/Simulated_ACL_Week4_Discharge.pdf`. Expect week 4, left side, 45 deg cap, 3 exercises.
-3. Dashboard: set daily time and habit, Save. Card shows status and session length.
+3. Today page (home): set daily time and habit, Save. Card shows status and session length.
 4. Train: live camera, mini squat. Do 2 clean reps and 1 valgus rep. Expect fish turns yellow and the voice cue.
 5. Submit with pain 2. Expect PROGRESS or DOWNGRADE, agent log, fish reads feedback.
-6. Submit again with pain 8. Expect PAUSE, 0 reps, fish turns red. Dashboard card then says Rest day.
+6. Submit again with pain 8. Expect PAUSE, 0 reps, fish turns red. Today card then says Rest day.
 7. Excuses on a non-paused patient: "No time" gives a mini session; "It hurts" always gives rest.
 8. Nudge: with `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` set, message arrives on the phone.
 9. Clinician page (`/clinician`) after `python seed_demo.py`: Mei and Sam flagged, Alex not; "Show agent decisions" lists the guardrail log.
-9b. No camera? Rehab page: **Simulated Pose** + "Inject fault" runs the whole flow.
+9b. No camera? Train page: **Simulated Pose** + "Inject fault" runs the whole flow.
 9c. MCP in Claude Desktop or Claude Code: ask "Which patients need attention and why?" (uses `at_risk_patients`), then "Why was Alex paused?" (uses `recent_decisions`).
 10. Backup: if the camera fails, use Load Local Video with the demo videos.
 11. Turn off Wi-Fi and repeat steps 3-6: everything except Gemini and Telegram must still work.

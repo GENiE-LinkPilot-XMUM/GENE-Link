@@ -102,7 +102,7 @@ export default function DashboardPage() {
         </div>
         <div className="kp-card p-3 text-center">
           <b className="block text-[20px] text-[#16a34a]">Active</b>
-          <small className="text-[#86868b]">Guardrail (Pause if VAS ≥ 6)</small>
+          <small className="text-[#86868b]">Safety guard: pauses if pain ≥ 6/10</small>
         </div>
       </div>
 
@@ -159,7 +159,7 @@ export default function DashboardPage() {
                     month: "short",
                     day: "numeric",
                   })}{" "}
-                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · VAS {r.pain} →{" "}
+                  Wk{r.week} {r.reps}/{r.target} · {Math.round(r.max_flex)}° · pain {r.pain} →{" "}
                   <b>{r.action}</b>
                 </li>
               ))}

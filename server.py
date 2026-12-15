@@ -432,8 +432,14 @@ def get_exercises():
 
 @app.post("/api/agent/analyze")
 def analyze(r: Report):  # sync def -> runs in threadpool, Gemini call does not block the loop
+    # the client's week sets the caps, so it may never exceed what the discharge record says today
+    rec, claimed = record_week_now(r.patient_id), r.week
+    if rec is not None and claimed > rec:
+        r = r.model_copy(update={"week": rec})
     rules = decide(r)
     run, mode, coaching = run_agent(r)
+    if r.week != claimed:
+        run.add("guard", f"CLAMP week {claimed} -> {r.week} (discharge record)")
     final, notes = guard(r, rules, run.prop)
     for n in notes:
         run.add("guard", n)
@@ -517,9 +523,19 @@ def load_profile(patient_id: str) -> dict | None:
     return json.loads(row[0]) if row else None
 
 
+def record_week_now(patient_id: str) -> int | None:
+    """Week from the discharge record, advanced by full weeks since onboarding. None without a record."""
+    with db() as c:
+        row = c.execute("select ts, profile from profiles where patient_id=?", (patient_id,)).fetchone()
+    if not row:
+        return None
+    w = json.loads(row[1]).get("post_op_week", 0) + int(max(0.0, time.time() - row[0]) // (7 * 86400))
+    return max(0, min(int(w), 52))
+
+
 def patient_week(patient_id: str, fallback: int | None = None) -> int:
-    """Post-op week from the server-side onboarding profile; else the client's week; else 0 (strictest caps)."""
-    w = (load_profile(patient_id) or {}).get("post_op_week")
+    """Post-op week from the server-side record; else the client's week; else 0 (strictest caps)."""
+    w = record_week_now(patient_id)
     w = w if w is not None else fallback if fallback is not None else 0
     return max(0, min(int(w), 52))
 

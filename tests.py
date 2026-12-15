@@ -165,5 +165,15 @@ server.handle_excuse("hurts1", "pain", 2)
 assert any("reported pain" in f for f in {p["patient_id"]: p["flags"] for p in server.at_risk()}["hurts1"])
 pdf_b = (pathlib.Path(__file__).parent / "samples" / "Simulated_ACL_Week4_Discharge.pdf").read_bytes()
 assert c.post("/api/onboarding", files={"file": ("a.pdf", pdf_b, "application/pdf")}, data={"patient_id": "x" * 41}).status_code == 422
+# client week can never raise caps above the discharge record (it used to: week 12 -> 90 deg for a week-4 patient)
+server.save_profile(dict(patient_id="wk", post_op_week=4))
+d = post(patient_id="wk", week=12, cap_flexion_deg=90, max_flexion_deg=80)
+assert d["updated_max_flexion"] <= 45 and any("CLAMP week 12 -> 4" in x["text"] for x in d["agent_log"]), d
+assert c.get("/api/history", params={"patient_id": "wk"}).json()[0]["week"] == 4
+assert post(patient_id="wk", week=2)["updated_max_flexion"] <= 30  # lower than the record is allowed (stricter)
+with server.db() as cx:  # onboarded 3 weeks ago at week 4 -> week 7 now
+    cx.execute("update profiles set ts=? where patient_id='wk'", (server.time.time() - 3 * 7 * 86400 - 60,))
+assert server.record_week_now("wk") == 7 and not any("CLAMP week" in x["text"] for x in post(patient_id="wk", week=7)["agent_log"])
+assert server.record_week_now("nobody-here") is None
 assert "x2" in str(server.at_risk()) and "{" not in str([f for p in server.at_risk() for f in p["flags"]])
 print("TRIAGE+SEED OK")
