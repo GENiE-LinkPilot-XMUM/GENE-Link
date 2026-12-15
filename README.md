@@ -80,9 +80,10 @@ cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
 
 | Member | Role |
 |---|---|
-| Yeo Jin Hong | Team lead — project design, integration, pitch |
-| Chen XiangYu | Edge CV & frontend — MediaPipe pipeline, biomechanics FSM, Next.js UI |
-| Yang JiaHui | Backend & agent — FastAPI, planning agent, guardrails, onboarding, templates, nudge |
+| Yeo Jin Hong | Team lead, backend & agent — FastAPI, planning and care agents, guardrails, MCP server |
+| Chen XiangYu (Cufo-cxy) | Frontend & edge CV — Next.js UI, MediaPipe pipeline, biomechanics FSM |
+| Yang JiaHui (Jacky, Jacky-Godlike) | Testing, validation & debugging |
+| Stephanie (Yx3o3) | Documentation, slides, presentation & research |
 
 ## What it does
 

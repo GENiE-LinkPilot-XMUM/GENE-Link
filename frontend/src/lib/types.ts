@@ -197,6 +197,7 @@ export interface DashboardSnapshot {
   streakDays: number;
   weeklyGoalDays: number;
   streakCalendar: StreakDay[];
+  totalSessions?: number; // all sessions; history holds only the last 10
   backendOnline: boolean;
   mode: "live" | "mock";
 }

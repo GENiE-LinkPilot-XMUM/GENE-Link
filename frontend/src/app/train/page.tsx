@@ -185,6 +185,7 @@ export default function TrainPage() {
     setMatches([]);
     setLastTrace(null);
     setSessionResetToken((n) => n + 1);
+    setPainScore(0); // the patient rates pain fresh each session
     setIsRecording(true);
     setStatusText(`Tracking active — perform ${exSpec.name}.`);
   };

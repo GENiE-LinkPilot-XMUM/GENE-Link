@@ -19,14 +19,14 @@
 
 | # | Command | Expected | Covers |
 |---|---|---|---|
-| A1 | `python tests.py` | `ALL OK`, `SAMPLES OK`, `V2 OK`, `SCHEDULE OK` | guardrails, agent, endpoints, onboarding, nudge, schedule, excuses, reminders |
-| A2 | `python test_mcp.py` | `MCP E2E OK` | all 13 MCP tools over stdio, bad input, server stays up |
+| A1 | `python tests.py` | `ALL OK` ... `MERGE+AGENT OK`, `FOCUS+PREP OK` | guardrails, agent, endpoints, onboarding, nudge, schedule, excuses, reminders |
+| A2 | `python test_mcp.py` | `MCP E2E OK` | all 16 MCP tools over stdio, bad input, server stays up |
 | A3 | `cd frontend && npx tsc --noEmit` | no output | frontend types |
 | A4 | `cd frontend && npx next build` | build succeeds | production bundle |
 | A5 | `python verify.py` | `VERIFY OK` (~1 min) | exhaustive safety invariants, ~5.7M cases |
 | A6 | `cd frontend && npm run test:fsm` | `FSM OK (11 checks)` | rep counting, valgus/lag debounce, over-cap, jitter |
 | A7 | `python parity.py` | `PARITY OK` (3456 cases) | offline browser agent makes the same safety decisions as server.py |
-| A8 | `python smoke_ui.py` (after `npm run build`) | `UI SMOKE OK` (78 checks) | every page renders its key content in real Chrome at 1366 and 1280 wide, no error screen, backend wired; screenshots in `smoke_out/` to look at |
+| A8 | `python smoke_ui.py` (after `npm run build`) | `UI SMOKE OK` (86 checks) | every page renders its key content in real Chrome at 1366 and 1280 wide, no error screen, backend wired; screenshots in `smoke_out/` to look at |
 
 | A9 | `python agent_live_check.py` (needs `GEMINI_API_KEY` in the environment) | `LIVE AGENT OK` | the real LLM paths: session agent, red-team, care agent, PDF extraction; costs ~5 model calls |
 
@@ -54,11 +54,11 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 
 | Item | Owner | Status |
 |---|---|---|
-| 3 demo videos in `frontend/public/demo-videos/` (slr, mini squat valgus, seated flexion) | C | missing |
-| MAE table: 10-15 goniometer samples vs Freeze (MAE) readings | C | missing |
-| Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | C | missing |
-| Telegram bot token for the live nudge demo (env var only, never commit) | B | missing |
-| Pitch deck + 2-3 min demo video recording | all | missing |
+| Demo video (2-3 min) for the submission | Yang JiaHui (Jacky) records, team edits | in progress |
+| MAE table: 10-15 goniometer samples vs Freeze (MAE) readings | Yang JiaHui (Jacky) | missing (slide says "not yet measured") |
+| Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | after the competition (pilot) | planned |
+| Telegram bot token for the live nudge demo (env var only, never commit) | Yeo Jin Hong | done |
+| Pitch deck (14 slides, English) | Stephanie, Yeo Jin Hong | done, export to PDF for the form |
 
 ## D. Files to submit (typical; adjust to the official list)
 
