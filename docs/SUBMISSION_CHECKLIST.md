@@ -24,7 +24,7 @@
 | A3 | `cd frontend && npx tsc --noEmit` | no output | frontend types |
 | A4 | `cd frontend && npx next build` | build succeeds | production bundle |
 | A5 | `python verify.py` | `VERIFY OK` (~1 min) | exhaustive safety invariants, ~5.7M cases |
-| A6 | `cd frontend && npm run test:fsm` | `FSM OK (11 checks)` | rep counting, valgus/lag debounce, over-cap, jitter |
+| A6 | `cd frontend && npm run test:fsm` | `FSM OK (15 checks)` | rep counting, valgus/lag debounce, over-cap, jitter, front-view standing calibration, off-frame leg guard |
 | A7 | `python parity.py` | `PARITY OK` (3456 cases) | offline browser agent makes the same safety decisions as server.py |
 | A8 | `python smoke_ui.py` (after `npm run build`) | `UI SMOKE OK` (86 checks) | every page renders its key content in real Chrome at 1366 and 1280 wide, no error screen, backend wired; screenshots in `smoke_out/` to look at |
 
@@ -39,10 +39,10 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 1. `python server.py` and `cd frontend && npm run dev`. Open http://localhost:3000.
 2. Onboarding: upload `samples/Simulated_ACL_Week4_Discharge.pdf`. Expect week 4, left side, 45 deg cap, 3 exercises.
 3. Today page (home): set daily time and habit, Save. Card shows status and session length.
-4. Train: live camera, mini squat. Do 2 clean reps and 1 valgus rep. Expect fish turns yellow and the voice cue.
+4. Train: live camera, mini squat, front view, whole body in frame. Stand straight for 1 s first (status reads "Calibrated: N° standing offset removed"), then do 2 clean reps and 1 valgus rep. Step out of frame once: expect "Step back", no rep and no over-cap. Expect fish turns yellow and the voice cue.
 5. Submit with pain 2. Expect PROGRESS or DOWNGRADE, agent log, fish reads feedback.
 6. Submit again with pain 8. Expect PAUSE, 0 reps, fish turns red. Today card then says Rest day.
-7. Excuses on a non-paused patient: "No time" gives a mini session; "It hurts" always gives rest.
+7. Excuses on a non-paused patient: "No time" gives a mini session (Train page header reads "Mini session · 1 set of N"); "It hurts" always gives rest.
 8. Nudge: with `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` set, message arrives on the phone.
 9. Clinician page (`/clinician`) after `python seed_demo.py`: Mei and Sam flagged, Alex not; "Show agent decisions" lists the guardrail log.
 9b. No camera? Train page: **Simulated Pose** + "Inject fault" runs the whole flow.
@@ -54,17 +54,25 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 
 | Item | Owner | Status |
 |---|---|---|
-| Demo video (2-3 min) for the submission | Yang JiaHui (Jacky) records, team edits | in progress |
-| MAE table: 10-15 goniometer samples vs Freeze (MAE) readings | Yang JiaHui (Jacky) | missing (slide says "not yet measured") |
+| Demo video (2-3 min) for the submission | Yang JiaHui (Jacky) records, team edits | to re-record: the 15 Dec clips showed no squats and captured the OBS window; use the shot list in D |
+| MAE table: 10-15 goniometer samples vs Freeze (MAE) readings | Yang JiaHui (Jacky) | not done for submission; slide states "not yet measured" (no invented numbers). Before the 20 Dec final if possible |
 | Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | after the competition (pilot) | planned |
 | Telegram bot token for the live nudge demo (env var only, never commit) | Yeo Jin Hong | done |
-| Pitch deck (14 slides, English) | Stephanie, Yeo Jin Hong | done, export to PDF for the form |
+| Pitch deck (14 slides, English) | Stephanie, Yeo Jin Hong | done; PDF export for the form |
+| Exercise demo clips in `frontend/public/demo-videos/` (camera backup) | Yang JiaHui (Jacky) | missing; needed for the 20 Dec on-site backup, not for the form |
 
 ## D. Files to submit (typical; adjust to the official list)
 
 - Source: GitHub repo link (or zip of `main` after the PR merges). No `node_modules`, `.next`, `*.db`, `.env`.
 - README: what it is, how to run, safety disclaimer (present).
-- Demo video (2-3 min): onboarding, live fault cue, pain-8 pause, excuse to mini session, MCP triage question.
+- Demo video (2-3 min), shot list (run `python seed_demo.py` first; screen record only the browser, not OBS):
+  1. Today page: Alex's streak, ROM chart "never above the safe cap" (15 s).
+  2. My record: upload `samples/Simulated_ACL_Week4_Discharge.pdf`, show week 4 / left / 45° cap (20 s).
+  3. Train, live camera, front view, whole body in frame: stand 1 s (calibration message), 2 clean mini squats, 1 valgus rep with the yellow cue (40 s).
+  4. Finish with pain 8: PAUSE, 0 reps, red fish; Today card says Rest day (20 s).
+  5. Today: "No time" on a non-paused patient, then Train header "Mini session · 1 set of N" (20 s).
+  6. Clinician: Mei and Sam flagged, Alex not; open the decision log (20 s).
+  7. Optional: MCP question "Which patients need attention and why?" in Claude (15 s).
 - Pitch deck: problem (adherence), solution, safety design (LLM never sets a number), MAE validation, vs ReACL/others, team.
 - Validation evidence: MAE table, test output screenshots (A1-A4).
 - Disclaimer on every artifact: prototype, simulated data only, not medical advice.
