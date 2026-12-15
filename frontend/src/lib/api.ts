@@ -71,7 +71,7 @@ export async function fetchNextPlan(patientId = "mock_user_01", week = 4): Promi
   }
   try {
     const raw = await fetchJson<NextPlanResponse & { exercise: string }>(
-      `/api/next?patient_id=${encodeURIComponent(patientId)}&week=${week}`
+      `/api/next?patient_id=${encodeURIComponent(patientId)}&week=${week}&mini=true`
     );
     return {
       ...raw,

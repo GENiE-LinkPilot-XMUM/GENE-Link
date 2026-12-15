@@ -1,6 +1,6 @@
 // Rep/fault state machine test on synthetic 30 fps angle streams. Run: npm run test:fsm
 const assert = require("node:assert/strict");
-const { ExerciseFSM } = require("../.fsm-test/exerciseFsm.js");
+const { ExerciseFSM, legInView, standingOffset, CALIB } = require("../.fsm-test/exerciseFsm.js");
 
 const DT = 1 / 30;
 // one rep: rise 0 -> peak over `sec`, back to 0; extra(t, angle) adds valgus/knee-bend per frame
@@ -71,5 +71,28 @@ check("jitter around the start threshold does not create reps", () => {
 check("not recording: nothing counted", () => {
   const { c } = run("mini_squat", 30, reps(3, 40), { recording: false });
   assert.equal(c.reps + c.overLimitEvents, 0);
+});
+// Jacky's front-view clip (2026-12-15): standing straight read 17-28 deg in 3D world landmarks, so reps never ended.
+const biased = (frames, bias, jitter = 2) => frames.map((f, i) => ({ ...f, angle: f.angle + bias + jitter * Math.sin(i * 1.7) }));
+check("front-view standing bias: without calibration no rep ends", () =>
+  assert.equal(run("mini_squat", 45, biased(reps(3, 30), 20)).c.reps, 0));
+check("front-view standing bias: calibrated offset restores reps", () => {
+  const still = Array.from({ length: CALIB.FRAMES }, (_, i) => 20 + 2 * Math.sin(i * 1.7));
+  const off = standingOffset(still);
+  assert.ok(off !== null && Math.abs(off - 20) <= 2.5, String(off));
+  const fixed = biased(reps(3, 30), 20).map((f) => ({ angle: Math.max(0, f.angle - off) }));
+  assert.equal(run("mini_squat", 45, fixed).c.reps, 3);
+});
+check("calibration waits while moving or clearly bent", () => {
+  assert.equal(standingOffset(Array.from({ length: CALIB.FRAMES }, (_, i) => 10 + i)), null); // squatting during calibration
+  assert.equal(standingOffset(Array.from({ length: CALIB.FRAMES }, () => 35)), null);         // still but bent
+  assert.equal(standingOffset([5, 5, 5]), null);                                               // not enough frames
+});
+check("leg out of frame or unseen never counts", () => {
+  const ok = { x: 0.5, y: 0.5, visibility: 0.9 };
+  assert.equal(legInView([ok, ok, ok]), true);
+  assert.equal(legInView([ok, ok, { x: 0.5, y: 1.12, visibility: 0.9 }]), false); // ankle below the frame
+  assert.equal(legInView([ok, { ...ok, visibility: 0.3 }, ok]), false);
+  assert.equal(legInView([ok, ok, undefined]), false);
 });
 console.log(`FSM OK (${n} checks)`);

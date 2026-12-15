@@ -62,6 +62,7 @@ export interface NextPlanResponse {
   max_flexion_deg: number;
   target_reps: number;
   question: string;
+  mini?: boolean; // excuse today: 1 short set instead of the full plan
 }
 
 export interface ErrorKeyframe {

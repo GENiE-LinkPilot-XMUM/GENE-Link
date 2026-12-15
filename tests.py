@@ -116,6 +116,9 @@ for kind in ("no_time", "tired"):
     e = c.post("/api/excuse", json={"patient_id": "sch", "kind": kind}).json()
     assert e["action"] == "mini" and e["plan"]["sets"] == 1 and e["plan"]["target_reps"] <= base_plan["target_reps"]
     assert e["plan"]["max_flexion_deg"] <= base_plan["max_flexion_deg"] and e["minutes"] < server.session_minutes(base_plan["target_reps"])
+nx = c.get("/api/next", params={"patient_id": "sch", "week": 4, "mini": True}).json()   # Train page loads the mini set
+full = c.get("/api/next", params={"patient_id": "sch", "week": 4}).json()
+assert nx["mini"] and "mini" not in full and nx["target_reps"] == server.mini_reps(full["target_reps"]) < full["target_reps"], (nx, full)
 assert c.post("/api/excuse", json={"patient_id": "sch", "kind": "forgot"}).json()["action"] == "start_now"
 p1 = c.post("/api/excuse", json={"patient_id": "sch", "kind": "pain", "pain_score": 3}).json()
 p2 = c.post("/api/excuse", json={"patient_id": "sch", "kind": "pain", "pain_score": 7}).json()
@@ -257,6 +260,7 @@ chk = c.post("/api/focus/check", json={"patient_id": "fx", "activity": "TikTok"}
 assert chk["category"] == "entertainment" and chk["blocked"] == chk["locked"], chk
 assert c.post("/api/focus/check", json={"patient_id": "fx", "activity": ""}).status_code == 422
 d = post(patient_id="fx", knee_valgus_events=2)                               # a session done today unlocks
+assert "mini" not in c.get("/api/next", params={"patient_id": "fx", "week": 4, "mini": True}).json()  # done -> full plan again
 assert d["question"] and server.focus_state("fx", dt.datetime.now())["locked"] is False
 assert server.next_plan("fx", 4)["question"]                                  # check-in asked every session
 p = c.get("/api/prep", params={"patient_id": "fx", "refresh": True}).json()

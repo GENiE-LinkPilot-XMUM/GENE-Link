@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EXERCISES } from "@/lib/exercises";
-import { ExerciseFSM, FaultReason, SessionCounters } from "@/lib/exerciseFsm";
+import { CALIB, ExerciseFSM, FaultReason, legInView, SessionCounters, standingOffset } from "@/lib/exerciseFsm";
 import { OneEuroFilter } from "@/lib/oneEuroFilter";
 import { BiomechanicsFrame, extractBiomechanics, Point2D } from "@/lib/poseMath";
 import { CameraView, ErrorKeyframe, ExerciseId, RepCapture, TargetSide } from "@/lib/types";
@@ -180,6 +180,9 @@ export function RehabCameraCanvas({
   const syntheticClockRef = useRef(0);
   const uiThrottleRef = useRef(0);
   const lastTelemetrySigRef = useRef("");
+  // Front-view standing offset, measured at the start of each session (see standingOffset).
+  const calibRef = useRef<{ samples: number[]; frames: number; offset: number | null }>({ samples: [], frames: 0, offset: null });
+  const outOfViewRef = useRef(false);
 
   const reportStatus = useCallback((msg: string) => {
     propsRef.current.onStatusChange?.(msg);
@@ -200,6 +203,7 @@ export function RehabCameraCanvas({
     filtersRef.current.knee.reset();
     filtersRef.current.slr.reset();
     filtersRef.current.valgus.reset();
+    calibRef.current = { samples: [], frames: 0, offset: null };
   }, [exercise, capAngleDeg, view]);
 
   useEffect(() => {
@@ -214,6 +218,7 @@ export function RehabCameraCanvas({
     prevPhaseRef.current = "idle";
     lastLandmarksRef.current = null;
     lastTelemetrySigRef.current = "";
+    calibRef.current = { samples: [], frames: 0, offset: null };
     setLiveBadge(DEFAULT_TELEMETRY);
     propsRef.current.onTelemetry(DEFAULT_TELEMETRY);
   }, [sessionResetToken]);
@@ -769,13 +774,43 @@ export function RehabCameraCanvas({
           ) {
             bio = null;
           }
+          // Off-frame or unseen hip/knee/ankle are guesses: show a prompt, never count them or flag the cap.
+          if (bio && p.sourceMode !== "synthetic") {
+            const j = bio.joints2D;
+            const inView = legInView([j.hip, j.knee, j.ankle]);
+            if (inView !== !outOfViewRef.current) {
+              outOfViewRef.current = !inView;
+              reportStatus(inView ? "Leg in view — tracking." : "Step back: hip, knee and ankle must all be in view.");
+            }
+            if (!inView) bio = null;
+          }
           if (bio) {
             const tSec = nowMs / 1000;
             // A limb flexing inside the image plane (side view) is measured exactly by 2D landmarks;
             // world-landmark depth is estimated from a single camera and adds noise there. For front
             // views the flexion happens towards the camera, so the 3D estimate is the only option.
             const use2D = p.view === "side";
-            const flexRaw = use2D ? bio.kneeFlexion2DDeg : bio.kneeFlexionDeg;
+            const flexMeasured = use2D ? bio.kneeFlexion2DDeg : bio.kneeFlexionDeg;
+            // Front-view mini squat: remove the standing offset of the depth estimate (calibrated per session).
+            const calibApplies = p.exercise === "mini_squat" && !use2D && p.sourceMode !== "synthetic";
+            const cal = calibRef.current;
+            const calibrating = calibApplies && p.isRecording && cal.offset === null;
+            if (calibrating) {
+              cal.frames += 1;
+              cal.samples.push(flexMeasured);
+              if (cal.samples.length > CALIB.FRAMES) cal.samples.shift();
+              const off = standingOffset(cal.samples);
+              if (off !== null) {
+                cal.offset = off;
+                reportStatus(`Calibrated: ${Math.round(off)}° standing offset removed. Start your squats.`);
+              } else if (cal.frames > CALIB.TIMEOUT_FRAMES) {
+                cal.offset = 0;
+                reportStatus("Could not calibrate (stand still with straight knees at the start). Angles may read high.");
+              } else if (cal.frames === 1) {
+                reportStatus("Calibrating: stand tall with straight knees for 1 second…");
+              }
+            }
+            const flexRaw = calibApplies ? Math.max(0, flexMeasured - (cal.offset ?? 0)) : flexMeasured;
             const slrRaw = use2D ? bio.slrElevation2DDeg : bio.slrElevationDeg;
             const rawPrimary = p.exercise === "slr" ? slrRaw : flexRaw;
             const smoothKnee = filtersRef.current.knee.filter(flexRaw, tSec);
@@ -791,7 +826,7 @@ export function RehabCameraCanvas({
                 valgusRatio: smoothValgus,
                 dtSec,
               },
-              p.isRecording && confident
+              p.isRecording && confident && !calibrating
             );
 
             drawOverlay(
