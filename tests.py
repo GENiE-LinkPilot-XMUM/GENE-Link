@@ -238,3 +238,30 @@ nightly = server.reminder_tick(dt.datetime.combine(dt.date.today() + dt.timedelt
 assert "_care_agent:nightly" in nightly and "_care_agent:nightly" not in server.reminder_tick(
     dt.datetime.combine(dt.date.today() + dt.timedelta(days=3), dt.time(23, 0)))
 print("MERGE+AGENT OK")
+
+# ---------- focus lock + tomorrow prep + check-in every session ----------
+today = dt.date.today()
+at = lambda h, m=0: dt.datetime.combine(today, dt.time(h, m))
+server.save_schedule(server.Schedule(patient_id="fz", slot="08:00", anchor=""))
+assert server.focus_state("fz", at(7))["locked"] is False                     # before the slot
+assert server.focus_state("fz", at(10))["locked"] is True                     # slot passed, nothing done
+server.save_schedule(server.Schedule(patient_id="fx", slot="23:59", anchor=""))
+server.handle_excuse("fx", "tired", now=at(12))
+assert server.focus_state("fx", at(12))["locked"] is True                     # excuse locks before the slot
+server.handle_excuse("fz", "pain", 3, now=at(10))
+assert server.focus_state("fz", at(10))["locked"] is False                    # pain never locks
+assert server.classify_activity("Genshin Impact")[0] == "entertainment"
+assert server.classify_activity("YouTube video for my homework")[0] == "essential"  # essentials win
+assert server.classify_activity("xyz")[0] == "unclear"
+chk = c.post("/api/focus/check", json={"patient_id": "fx", "activity": "TikTok"}).json()
+assert chk["category"] == "entertainment" and chk["blocked"] == chk["locked"], chk
+assert c.post("/api/focus/check", json={"patient_id": "fx", "activity": ""}).status_code == 422
+d = post(patient_id="fx", knee_valgus_events=2)                               # a session done today unlocks
+assert d["question"] and server.focus_state("fx", dt.datetime.now())["locked"] is False
+assert server.next_plan("fx", 4)["question"]                                  # check-in asked every session
+p = c.get("/api/prep", params={"patient_id": "fx", "refresh": True}).json()
+assert not p["rest"] and p["resources"][0]["url"].startswith("https://") and any("inward" in x for x in p["cues"]), p
+assert p["max_flexion_deg"] <= server.phase(4)["max_flexion_deg"]
+assert c.get("/api/prep", params={"patient_id": "fx"}).json() == p           # cached for the day
+assert "inward" in server.night_brief("fx")
+print("FOCUS+PREP OK")

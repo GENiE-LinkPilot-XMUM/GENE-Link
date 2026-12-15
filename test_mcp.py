@@ -32,7 +32,8 @@ async def main():
         tools = {t.name: t for t in (await s.list_tools()).tools}
         want = {"phase_limits", "list_exercises", "analyze_session", "today_plan", "patient_history",
                 "recent_decisions", "onboard_from_pdf", "send_reminder", "set_schedule", "log_excuse",
-                "night_brief", "adherence_report", "at_risk_patients", "run_care_agent"}
+                "night_brief", "adherence_report", "at_risk_patients", "run_care_agent", "focus_check",
+                "prep_tomorrow"}
         check("tool list", want == set(tools), sorted(tools))
         for t in tools.values():
             check(f"{t.name} has description", len(t.description or "") > 20)
@@ -85,6 +86,10 @@ async def main():
         check("brief send -> preview", b and b["channel"] == "mock_preview" and b["sent"] is False, b or err)
         a, err = await call("adherence_report", patient_id="demo2")
         check("adherence", a and a["excuses"] == {"no_time": 1, "pain": 1}, a or err)
+        fc, err = await call("focus_check", patient_id="demo2", activity="Netflix")
+        check("focus check", fc and fc["category"] == "entertainment" and fc["blocked"] is False, fc or err)  # pain logged
+        pr, err = await call("prep_tomorrow", patient_id="demo2")
+        check("prep", pr and "resources" in pr, pr or err)
         rk, err = await call("at_risk_patients")
         ids = {p["patient_id"] for p in (rk or {}).get("patients", [])}
         flags2 = {p["patient_id"]: p["flags"] for p in (rk or {}).get("patients", [])}.get("demo2", [])

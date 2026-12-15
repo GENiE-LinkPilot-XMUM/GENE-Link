@@ -1,6 +1,19 @@
 # Submission checklist (deadline 2026-12-16)
 
-Official submission rules were not in the repo. Check this list against the competition's own requirements.
+## Official requirements (XMUM AI Agent Innovation Competition 2026 handbook)
+
+- Submit online by **16 Dec 2026**: https://forms.gle/PuDyBVFuTLAFdotLA . **No amendments or resubmission after submitting.**
+- Required: (1) **presentation slides** (concept, problem statement, proposed solution); (2) **AI Agent prototype / MVP**
+  with access details. Optional: project proposal in Word.
+- Everything in **English** (submission, slides, demo, on-site presentation).
+- No personal, non-public or confidential (PNC) information anywhere. Demo data is simulated.
+- All tools and platforms used must be disclosed (README "Tools and platforms used").
+- Timeline: qualification review 17–18 Dec, shortlist 18 Dec, **final on-site at XMUM 20 Dec**: 10-min presentation
+  + 5-min Q&A; 1–2 representatives, the **team leader must attend**.
+- Scoring: Problem 20% · Innovation 20% · Functionality & technical 25% · Practical impact 20% · Presentation 15%.
+- API reimbursement: up to RM150 per team, competition-related AI **API** expenses only, one claim per team, after the
+  submission is verified. Email innovation@xmu.edu.my by **29 Dec 2026** with: student claim form signed by all
+  members, official receipt/invoice, proof of payment, and the provider's API usage record.
 
 ## A. Automated checks (run before every push)
 

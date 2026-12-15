@@ -85,6 +85,19 @@ def night_brief(patient_id: str, send: bool = False) -> dict:
 
 
 @mcp.tool()
+def focus_check(patient_id: str, activity: Annotated[str, Field(min_length=1, max_length=80)]) -> dict:
+    """Is this activity (e.g. 'YouTube') locked right now? Entertainment is locked after a skipped slot or an
+    excuse, until today's session is done. Pain or a rest day never locks anything."""
+    return server.focus_check(server.FocusCheck(patient_id=patient_id, activity=activity))
+
+
+@mcp.tool()
+def prep_tomorrow(patient_id: str, refresh: bool = False) -> dict:
+    """Tomorrow's exercise, personal cues from the discharge record and last session, and how-to links."""
+    return server.prep_tomorrow(patient_id, refresh=refresh)
+
+
+@mcp.tool()
 def adherence_report(patient_id: str, days: Annotated[int, Field(ge=1, le=90)] = 14) -> dict:
     """Adherence over the last N days: active days, on-time days vs the slot, excuses by kind and weekday."""
     return server.adherence(patient_id, days)

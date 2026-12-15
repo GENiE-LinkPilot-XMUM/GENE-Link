@@ -7,6 +7,24 @@ the final word.
 
 > **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
+## Quick start for judges (one command)
+
+Needs Python 3.10+ and Node.js 20+. Works without any API key (rule planners take over).
+
+- Windows: double-click `start.bat`
+- macOS / Linux: `sh start.sh`
+
+Then open http://localhost:3000. Demo path: **Today** -> **Train** (pick *Simulated Pose*, enter pain 8 to see training pause) -> **Clinician** (press *Run now* on the care agent, then *Red-team test*).
+Optional: set `GEMINI_API_KEY` to use the Gemini agent instead of the rule planner.
+
+**MCP (Claude Desktop / Claude Code):** add this to the MCP config, with the absolute path to this folder:
+
+```json
+{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/GENE-Link/mcp_server.py"] } } }
+```
+
+Then ask Claude, for example: "Which patients need attention today?" (16 tools: triage, history, decisions, run the care agent, focus check, tomorrow prep).
+
 ## Why it matters
 
 After ACL reconstruction, recovery depends on months of daily home exercise, and that is where patients drift:
@@ -196,6 +214,19 @@ pain always gives rest (never "push through"). With `KINEPILOT_REMINDERS=1` the 
 21:00 and an overdue nudge 30 min after the slot, each at most once a day. Endpoints: `POST /api/schedule`,
 `GET /api/schedule/today`, `POST /api/excuse`, `GET /api/adherence`, `GET /api/brief`.
 
+**Focus lock (MVP).** After an excuse or a missed slot, entertainment is locked until today's session is done.
+The patient types what they want to open; Gemini labels it entertainment / essential / unclear (keyword rules
+without a key), and code decides: only *entertainment while locked* is blocked, unclear is never blocked, and pain
+or a rest day never locks anything. Endpoints: `GET /api/focus`, `POST /api/focus/check`. The lock lives inside the
+app; blocking other apps is a reserved interface (a browser extension or phone screen-time API would call
+`/api/focus/check`), not built.
+
+**Tomorrow's prep.** Each night with the brief, the agent prepares tomorrow's exercise: personal cues from the
+discharge record (operated side) and the last session (knee drifted inward, went past the cap, pain), plus how-to
+links found with Gemini + Google Search (needs search quota; otherwise a video-search link). Numbers come only
+from the guarded plan. `GET /api/prep`. Every session ends with a check-in question; the answer feeds the next
+decision.
+
 Submission and rehearsal checklist: `docs/SUBMISSION_CHECKLIST.md`.
 
 ### Demo data, clinician view, verification
@@ -226,6 +257,21 @@ Set `KINEPILOT_DB` to choose the SQLite file (default `kinepilot.db` next to `se
 
 Big Fat Fish (`frontend/src/components/PixelPet.tsx`) shows every voice cue as a mood and speech bubble,
 reads the agent's coaching aloud, and speaks page guidance when tapped.
+
+## Tools and platforms used (disclosure)
+
+Required by the competition handbook ("All tools and platforms used must be disclosed").
+
+| Purpose | Tool / platform |
+|---|---|
+| Pose estimation (on-device) | Google MediaPipe Pose Landmarker (pretrained; not retrained) |
+| Agent reasoning, PDF extraction | Google Gemini API (`gemini-3.5-flash`, fallback `gemini-3.5-flash-lite`) |
+| Frontend / backend | Next.js, React, Tailwind, Recharts · Python, FastAPI, SQLite, pypdf |
+| Agent tools for AI assistants | Model Context Protocol (MCP) Python SDK |
+| Notifications | Telegram Bot API (optional SMTP email) |
+| Development assistance | Anthropic Claude Code (AI coding assistant) was used during development for code, tests and review; design decisions, testing and the final submission are the team's |
+
+All patient data in the demo is simulated; no personal, non-public or confidential information is used.
 
 ## Before you merge (every PR)
 
