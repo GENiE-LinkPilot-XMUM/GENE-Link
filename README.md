@@ -7,9 +7,36 @@ the final word.
 
 > **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
-| Patient: live form check | Patient: dashboard and daily slot | Clinician: triage and audit trail |
-|---|---|---|
-| ![Knee valgus caught live](docs/screenshots/rehab-valgus.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Clinician triage](docs/screenshots/clinician.jpg) |
+[![KinePilot demo video, 3 min](https://img.youtube.com/vi/3GuojbiyOPQ/hqdefault.jpg)](https://youtu.be/3GuojbiyOPQ)
+
+## Links
+
+- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ · [demo page](submission/README.md)
+- **Submission summary:** [SUBMISSION.md](SUBMISSION.md)
+- **Source code:** https://github.com/GENiE-LinkPilot-XMUM/GENE-Link
+- **Project proposal:** [docs/KinePilot_Proposal.docx](docs/KinePilot_Proposal.docx)
+- **Demo script and shot list:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
+- **Tests and validation:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md)
+- **Deployment notes:** [docs/DEPLOY.md](docs/DEPLOY.md)
+- **Local app** (after `start.bat` / `start.sh`): http://localhost:3000 · API docs: http://localhost:8000/docs
+
+## Quick start for judges (one command)
+
+Competition submission summary: [SUBMISSION.md](SUBMISSION.md).
+
+Needs Python 3.10+ and Node.js 20+. Works without any API key (rule planners take over).
+
+- Windows: double-click `start.bat`
+- macOS / Linux: `sh start.sh`
+
+Then open http://localhost:3000. Demo path: **Today** -> **Train** (pick *Simulated Pose*, enter pain 8 to see training pause) -> **Clinician** (press *Run now* on the care agent, then *Red-team test*).
+Optional: set `GEMINI_API_KEY` to use the Gemini agent instead of the rule planner.
+
+**MCP (Claude Desktop / Claude Code):** add this to the MCP config, with the absolute path to this folder:
+
+```json
+{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/GENE-Link/mcp_server.py"] } } }
+```
 
 **Quick links:** [Demo video](https://youtu.be/3GuojbiyOPQ) · [Quick start](#quick-start) · [Try it in 3 minutes](#try-it-in-3-minutes) · [MCP server](#mcp-server) · [API](#api) · [Tests](#tests-and-validation) · [Deployment](#deployment) · [Competition submission](SUBMISSION.md)
 
