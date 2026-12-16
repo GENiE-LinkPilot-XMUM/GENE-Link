@@ -37,7 +37,7 @@ export function setApiModePreference(mode: ApiModePreference): void {
   window.localStorage.setItem(MODE_STORAGE_KEY, mode);
 }
 
-async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 4500): Promise<Response> {
+async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 12000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -47,7 +47,7 @@ async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 450
   }
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 4500): Promise<T> {
+async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 12000): Promise<T> {
   const res = await fetchWithTimeout(url, init, timeoutMs);
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -58,7 +58,7 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 4500): 
 export async function checkBackendHealth(): Promise<boolean> {
   if (getApiModePreference() === "mock") return false;
   try {
-    await fetchJson("/api/exercises", undefined, 2000);
+    await fetchJson("/api/exercises", undefined, 6000);
     return true;
   } catch {
     return false;
@@ -100,7 +100,7 @@ export async function fetchDashboard(patientId = "mock_user_01"): Promise<Dashbo
     const unified = await fetchJson<DashboardSnapshot>(
       `/api/dashboard?patient_id=${encodeURIComponent(patientId)}`,
       undefined,
-      3000
+      10000
     );
     // keep the browser's cached profile in step with the server, so Rehab and Dashboard show the same patient/week
     const synced = loadLocalState();
@@ -269,7 +269,7 @@ export async function triggerDemoNudge(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ patient_id: patientId, channel }),
       },
-      5000
+      12000
     );
   } catch {
     return runMockNudge(channel);
@@ -343,7 +343,7 @@ export async function syncProfile(patientId = "mock_user_01"): Promise<PatientPr
     const d = await fetchJson<{ profile: PatientProfile }>(
       `/api/dashboard?patient_id=${encodeURIComponent(patientId)}`,
       undefined,
-      3000
+      10000
     );
     state.profile = d.profile;
     saveLocalState(state);
@@ -366,7 +366,7 @@ function isTemplate(raw: unknown): raw is ReferenceTemplate {
 export async function fetchReference(exercise: ExerciseId): Promise<ReferenceTemplate | null> {
   if (getApiModePreference() === "mock") return null;
   try {
-    const raw = await fetchJson<ReferenceTemplate>(`/api/reference?exercise=${encodeURIComponent(exercise)}`, undefined, 3000);
+    const raw = await fetchJson<ReferenceTemplate>(`/api/reference?exercise=${encodeURIComponent(exercise)}`, undefined, 10000);
     return isTemplate(raw) ? raw : null;
   } catch {
     return null;
