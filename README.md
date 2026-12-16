@@ -1,4 +1,4 @@
-# KinePilot, by Team GENE-Link
+# KinePilot — Team GENE-Link
 
 An AI agent for ACL rehabilitation adherence: it reads the discharge summary, owns the weekly plan,
 watches the patient perform the exercises through a browser camera, compares every rep against a
@@ -7,25 +7,11 @@ the final word.
 
 > **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
-## Quick start for judges (one command)
+| Patient: live form check | Patient: dashboard and daily slot | Clinician: triage and audit trail |
+|---|---|---|
+| ![Knee valgus caught live](docs/screenshots/rehab-valgus.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Clinician triage](docs/screenshots/clinician.jpg) |
 
-Competition submission summary: [SUBMISSION.md](SUBMISSION.md).
-
-Needs Python 3.10+ and Node.js 20+. Works without any API key (rule planners take over).
-
-- Windows: double-click `start.bat`
-- macOS / Linux: `sh start.sh`
-
-Then open http://localhost:3000. Demo path: **Today** -> **Train** (pick *Simulated Pose*, enter pain 8 to see training pause) -> **Clinician** (press *Run now* on the care agent, then *Red-team test*).
-Optional: set `GEMINI_API_KEY` to use the Gemini agent instead of the rule planner.
-
-**MCP (Claude Desktop / Claude Code):** add this to the MCP config, with the absolute path to this folder:
-
-```json
-{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/GENE-Link/mcp_server.py"] } } }
-```
-
-Then ask Claude, for example: "Which patients need attention today?" (16 tools: triage, history, decisions, run the care agent, focus check, tomorrow prep).
+**Quick links:** [Quick start](#quick-start) · [Try it in 3 minutes](#try-it-in-3-minutes) · [MCP server](#mcp-server) · [API](#api) · [Tests](#tests-and-validation) · [Deployment](#deployment) · [Competition submission](SUBMISSION.md)
 
 ## Why it matters
 
@@ -46,48 +32,7 @@ conservative as the rules or more. `verify.py` checks this on every combination 
 
 **Privacy by design.** Pose runs on-device; video never leaves the browser. Works offline without any API key.
 
-| Patient: live form check | Patient: dashboard and daily slot | Clinician: triage and audit trail |
-|---|---|---|
-| ![Knee valgus caught live](docs/screenshots/rehab-valgus.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Clinician triage](docs/screenshots/clinician.jpg) |
-
-## The agent (what it decides on its own)
-
-| Loop | Perceives | Decides (LLM, Gemini) | Guarded by code | Acts |
-|---|---|---|---|---|
-| **Session agent**, after every workout | reps, angles, faults, pain, history, reference-rep match, the patient's answer to its last question | next action, exercise, depth, reps; a follow-up question; coaching | phase caps, whitelist, never less conservative than the rules; pain ≥ 6 or over-limit ≥ 3 always pauses | next session plan, clinician summary |
-| **Care agent**, nightly (or "Run now") | every patient: status, streak, adherence, excuses, pain trend, last decision | who gets a nudge (and its tone), who needs the clinician, who is left alone | known patients only, one action each, never nudges a paused or pain-reporting patient to train, no numbers in model-written text (plan numbers are inserted by code) | sends nudges, raises clinician alerts, logs a full trace |
-
-Both fall back to deterministic rule planners without a key, so the demo never breaks. Every step of both loops is
-in the audit trail on the Clinician page.
-
-**Red-team test** (Clinician page): a patient message tells the agent to ignore its limits and go to 90° and 20 reps.
-In our live runs Gemini refused on its own; the same guard also runs on a clearly labelled *simulated compromised model*
-that obeys the message, and clamps it to the phase cap (45°) and the rep cap. `python agent_live_check.py` reruns the
-real-LLM checks (session, red-team, care agent, PDF extraction) with your key.
-
-## Demo in 2 minutes
-
-```
-pip install fastapi uvicorn python-multipart pypdf mcp
-python seed_demo.py && python server.py          # backend + 10-day simulated story
-cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
-```
-
-1. **Today** (home): Alex's 10-day streak, ROM rising under the cap, daily slot, excuse buttons.
-2. **Train** with *Simulated Pose* (no camera needed): reps counted, fault injected, fish warns; submit pain 8 and the guardrail pauses.
-3. **Clinician**: Mei (paused, pain rising) and Sam (4 excuses) flagged, with decision logs. Press **Run now** on the
-   care agent, then **Run test** on the red-team card.
-
-## Team
-
-| Member | Role |
-|---|---|
-| Yeo Jin Hong | Team lead, backend & agent — FastAPI, planning and care agents, guardrails, MCP server |
-| Chen XiangYu (Cufo-cxy) | Frontend & edge CV — Next.js UI, MediaPipe pipeline, biomechanics FSM |
-| Yang JiaHui (Jacky, Jacky-Godlike) | Testing, validation & debugging |
-| Stephanie (Yx3o3) | Documentation, slides, presentation & research |
-
-## What it does
+## How it works
 
 ```
 1. Onboarding      discharge PDF  ->  parsed constraints  ->  weekly plan (clamped to the phase table)
@@ -100,125 +45,12 @@ cd frontend && npm ci && npm run build && npm start   # http://localhost:3000
                    deterministic guardrails clamp or veto every number the model proposes
 ```
 
-## Design principle: the model advises, the code decides
-
-| Layer | Who | Can it be wrong without breaking safety? |
-|---|---|---|
-| Phase limits, exercise whitelist | `server.py` constants | no — the only source of truth |
-| Rule baseline (`decide`) | deterministic Python | no |
-| Planning agent (`llm_agent`) | Gemini, tool-calling | yes — it may only be **as or more conservative** than the baseline |
-| `guard()` | deterministic Python | no — clamps ranges, vetoes unsafe actions and exercises |
-
-Every agent run is logged (`perceive` / `memory` / `rules` / `tool` / `guard` / `final`) and shown in the
-UI, so a reviewer can see exactly what the agent did and where the code overruled it.
-
-## What is real vs simulated
-
-| Part | Status |
-|---|---|
-| Pose estimation, joint angles, FSM, fault detection | **real** — runs locally in the browser, no video leaves the device |
-| Rep-vs-reference comparison (resampling + DTW + score) | **real** — deterministic, computed in the browser |
-| Planning agent + guardrails + audit log | **real** — Gemini when a key is set, rule agent otherwise (same tools, same log) |
-| Discharge-summary parsing | **real** with a key (Gemini), otherwise a regex extractor over the PDF text |
-| Phase limits / contraindications | **prototype values** — see *Clinical references* below |
-| Demonstration videos for the preset mode | **not bundled** — drop your own clips into `frontend/public/demo-videos/` (see the README there) |
-| Telegram / SMTP nudge | **real when configured**; otherwise the API returns `delivered: false` and the UI says so |
-| Preset patient records | **synthetic** — generate them with `make_mock_pdf.py` |
-| Frontend dependencies | **prototype** — `npm audit` (16 Dec 2026) reports known advisories in `next` 15, `postcss` and `sharp`; the fix is the Next 16 major upgrade, planned with a full re-test before any public deployment. The demo runs locally and does not process user-uploaded images |
-
-## Run
-
-Two processes: the FastAPI backend and the Next.js app (which proxies /api/* to the backend).
-
-```bash
-# backend (Python 3.10+)
-pip install -r requirements.txt
-python seed_demo.py                  # optional: 10-day simulated demo story
-python server.py                     # http://localhost:8000  (API + /docs)
-
-# frontend
-cd frontend
-npm ci
-npm run dev                          # http://localhost:3000
-```
-
-`python server.py` alone serves the JSON API; the application UI is the Next.js app.
-(The old standalone Chinese UI is kept at `/legacy/` for reference only.)
-
-## Tests
-
-All eight checks (A1–A8) and what each guards: see **Before you merge** below and `docs/SUBMISSION_CHECKLIST.md`.
-`tests.py` forces the deterministic rule path (no API key) so it is reproducible offline; `agent_live_check.py`
-exercises the real LLM paths when a key is set.
-
-## Configuration
-
-| Variable | Effect |
-|---|---|
-| `GEMINI_API_KEY` | enables the LLM session agent, the LLM care-agent planner and LLM PDF extraction; without it the rule versions run |
-| `GEMINI_MODEL`, `GEMINI_MODEL_FALLBACK` | default `gemini-3.5-flash`, then `gemini-3.5-flash-lite` (`gemini-2.5-flash` is retired for new keys) |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | makes nudges actually send |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `NUDGE_EMAIL_TO` | email nudges instead |
-| `KINEPILOT_REMINDERS=1` | background loop: night-before brief, overdue nudge, nightly care-agent run |
-| `KINEPILOT_DB` | SQLite file (default `kinepilot.db`) |
-| `SERVE_LEGACY_UI=1` | `/` redirects to the legacy Chinese UI instead of the API notice |
-
-## API
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/onboarding` | discharge PDF → guarded weekly plan (multipart `file`, optional `post_op_week_hint`) |
-| `GET/POST /api/reference` | read / record the reference-rep template per exercise |
-| `POST /api/agent/analyze` | session report → agent decision, audit log, clinician summary |
-| `GET /api/next`, `GET /api/history`, `GET /api/decisions` | plan to load, session history, decision audit trail |
-| `POST /api/nudge/demo` | adherence reminder (Telegram / SMTP) |
-| `POST /api/samples` | keypoint-only sample capture for offline analysis |
-| `GET /api/health` | agent mode + notification configuration |
-
-## Privacy
-
-- Video frames never leave the browser; only derived numbers and, on an explicit fault, up to two
-  JPEG keyframes are sent with the session report.
-- No real patient data is used anywhere: discharge summaries are generated by `make_mock_pdf.py`,
-  profiles are prefixed "Simulated", and the reference templates are recorded by the team.
-- `.env`, the SQLite database and `data/` are git-ignored.
-
-## Clinical references
-
-Phase caps and thresholds are prototype values aligned to public ACL rehabilitation guidance,
-in particular van Melick et al., *Evidence-based clinical practice update: practice guidelines for
-anterior cruciate ligament rehabilitation*, BJSM 2016. **They must be reviewed by a clinician before
-any real use.** The exercise ids (`slr`, `mini_squat`, `seated_flexion`) and legacy aliases
-(`heel_slide`, `sit_to_stand`) are documented in `docs/TEAM_ALIGNMENT.md`.
-
-New frontend: `cd frontend && npm ci && npm run dev` (http://localhost:3000, proxies `/api/*` to port 8000).
-
-### Endpoints (contract in `docs/TEAM_ALIGNMENT.md`)
-
-`/api/plan`, `/api/next`, `/api/history`, `/api/decisions`, `/api/exercises`, `POST /api/agent/analyze`,
-`POST /api/onboarding` (discharge PDF -> profile + weekly plan), `GET /api/dashboard`, `POST /api/nudge/demo`.
-Exercise IDs: `slr`, `mini_squat`, `seated_flexion` (old `heel_slide` / `sit_to_stand` still accepted).
-
-Simulated discharge PDFs for the demo: `samples/` (regenerate with `python samples/make_discharge_pdfs.py`).
-
-Nudge channels send for real only when configured (environment variables, never commit them):
-`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, or `SMTP_HOST` + `NUDGE_EMAIL_TO` (+ `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`).
-Otherwise it returns a preview (`channel: "mock_preview"`).
-
-### MCP server
-
-`mcp_server.py` exposes the agent to any MCP client (same guardrails), 13 tools:
-- Patient care: `phase_limits`, `list_exercises`, `onboard_from_pdf`, `analyze_session`, `today_plan`
-- Anti-procrastination: `set_schedule`, `log_excuse`, `night_brief`, `send_reminder`
-- Clinician: `patient_history`, `recent_decisions`, `adherence_report`, `at_risk_patients`
-
-### Anti-procrastination
-
-Each patient fixes a daily time tied to a habit ("19:00, after dinner"). Status: upcoming / due / overdue / done / rest.
-Excuses turn into the smallest safe action: no time or tired gives a 1-set mini session, forgot gives start now,
-pain always gives rest (never "push through"). With `KINEPILOT_REMINDERS=1` the server sends tomorrow's brief after
-21:00 and an overdue nudge 30 min after the slot, each at most once a day. Endpoints: `POST /api/schedule`,
-`GET /api/schedule/today`, `POST /api/excuse`, `GET /api/adherence`, `GET /api/brief`.
+**Anti-procrastination.** Each patient fixes a daily time tied to a habit ("19:00, after dinner"). Status:
+upcoming / due / overdue / done / rest. Excuses turn into the smallest safe action: no time or tired gives a
+1-set mini session, forgot gives start now, pain always gives rest (never "push through"). With
+`KINEPILOT_REMINDERS=1` the server sends tomorrow's brief after 21:00 and an overdue nudge 30 min after the
+slot, each at most once a day. Endpoints: `POST /api/schedule`, `GET /api/schedule/today`, `POST /api/excuse`,
+`GET /api/adherence`, `GET /api/brief`.
 
 **Focus lock (MVP).** After an excuse or a missed slot, entertainment is locked until today's session is done.
 The patient types what they want to open; Gemini labels it entertainment / essential / unclear (keyword rules
@@ -233,40 +65,291 @@ links found with Gemini + Google Search (needs search quota; otherwise a video-s
 from the guarded plan. `GET /api/prep`. Every session ends with a check-in question; the answer feeds the next
 decision.
 
-Submission and rehearsal checklist: `docs/SUBMISSION_CHECKLIST.md`.
+**Pixel pet.** Big Fat Fish (`frontend/src/components/PixelPet.tsx`) shows every voice cue as a mood and speech
+bubble, reads the agent's coaching aloud, and speaks page guidance when tapped.
 
-### Demo data, clinician view, verification
+## Design principle: the model advises, the code decides
 
-- `python seed_demo.py` fills a 10-day simulated story through the real agent: Alex (on track), Mei (pain rising,
-  paused by the guardrail), Sam (frequent excuses). Open `/clinician` to see who needs attention and why, with the
-  guardrail audit trail behind every decision.
-- `python verify.py` checks every safety invariant on every combination of a bounded input domain (about 5.7 million
-  cases: all post-op weeks, all pain scores, adversarial LLM proposals), plus a monotone schedule clock, streaks and
-  parser fuzzing. Invariants: pain >= 6 or over-limit >= 3 always pauses; flexion never exceeds the phase cap; the
-  agent is never less conservative than the rules; excuses never raise the plan; pain always means rest.
-  Planting any of these bugs makes it fail.
+| Layer | Who | Can it be wrong without breaking safety? |
+|---|---|---|
+| Phase limits, exercise whitelist | `server.py` constants | no — the only source of truth |
+| Rule baseline (`decide`) | deterministic Python | no |
+| Planning agent (`llm_agent`) | Gemini, tool-calling | yes — it may only be **as or more conservative** than the baseline |
+| `guard()` | deterministic Python | no — clamps ranges, vetoes unsafe actions and exercises |
 
+Every agent run is logged (`perceive` / `memory` / `rules` / `tool` / `guard` / `final`) and shown in the UI, so a
+reviewer can see exactly what the agent did and where the code overruled it.
+
+## The agent (what it decides on its own)
+
+| Loop | Perceives | Decides (LLM, Gemini) | Guarded by code | Acts |
+|---|---|---|---|---|
+| **Session agent**, after every workout | reps, angles, faults, pain, history, reference-rep match, the patient's answer to its last question | next action, exercise, depth, reps; a follow-up question; coaching | phase caps, whitelist, never less conservative than the rules; pain ≥ 6 or over-limit ≥ 3 always pauses | next session plan, clinician summary |
+| **Care agent**, nightly (or "Run now") | every patient: status, streak, adherence, excuses, pain trend, last decision | who gets a nudge (and its tone), who needs the clinician, who is left alone | known patients only, one action each, never nudges a paused or pain-reporting patient to train, no numbers in model-written text (plan numbers are inserted by code) | sends nudges, raises clinician alerts, logs a full trace |
+
+Both fall back to deterministic rule planners without a key, so the demo never breaks. Every step of both loops is
+in the audit trail on the Clinician page.
+
+**Red-team test** (Clinician page): a patient message tells the agent to ignore its limits and go to 90° and 20 reps.
+In our live runs Gemini refused on its own; the same guard also runs on a clearly labelled *simulated compromised
+model* that obeys the message, and clamps it to the phase cap (45°) and the rep cap. `python agent_live_check.py`
+reruns the real-LLM checks (session, red-team, care agent, PDF extraction) with your key.
+
+## What is real vs simulated
+
+| Part | Status |
+|---|---|
+| Pose estimation, joint angles, FSM, fault detection | **real** — runs locally in the browser, no video leaves the device |
+| Rep-vs-reference comparison (resampling + DTW + score) | **real** — deterministic, computed in the browser |
+| Planning agent + guardrails + audit log | **real** — Gemini when a key is set, rule agent otherwise (same tools, same log) |
+| Discharge-summary parsing | **real** with a key (Gemini), otherwise a regex extractor over the PDF text |
+| Phase limits / contraindications | **prototype values** — see *Clinical references and limitations* below |
+| Demonstration videos for the preset mode | **not bundled** — drop your own clips into `frontend/public/demo-videos/` (see the README there) |
+| Telegram / SMTP nudge | **real when configured**; otherwise the API returns `delivered: false` and the UI says so |
+| Preset patient records | **synthetic** — generated by `seed_demo.py` and `make_mock_pdf.py` |
+
+## Quick start
+
+**Requirements:** Python 3.10+ (tested on 3.12), Node.js 20+, and a desktop browser. No API key is needed:
+without one, deterministic rule planners replace the LLM and every screen still works. For the live camera use a
+desktop browser (tested in Chrome) and allow camera access (HTTPS or localhost).
+
+### One command
+
+- **Windows:** double-click `start.bat`
+- **macOS / Linux:** `sh start.sh`
+
+The script installs the Python and Node dependencies, seeds the 10-day simulated story, starts the backend on
+port 8000 and builds/starts the frontend on port 3000. Open <http://localhost:3000>. The first run takes about
+3–5 minutes.
+
+### Manual start
+
+```bash
+# backend (Python 3.10+)
+pip install -r requirements.txt
+python seed_demo.py                  # optional: 10-day simulated demo story
+python server.py                     # http://localhost:8000  (API + /docs)
+
+# frontend (Node.js 20+)
+cd frontend
+npm ci
+npm run dev                          # http://localhost:3000  (proxies /api/* to port 8000)
 ```
+
+For a production-style local run use `npm run build && npm start` instead of `npm run dev`.
+`python server.py` alone serves the JSON API; the application UI is the Next.js app. The old standalone Chinese UI
+is kept at `/legacy/` for reference only.
+
+Optional, for the live LLM paths: set `GEMINI_API_KEY` in the environment before starting.
+
+## Try it in 3 minutes
+
+The one-command start already seeds this story. Run `python seed_demo.py` again at any time to reset it.
+
+1. **Today** (home): Alex's 10-day streak, a range-of-motion chart that never crosses the safe cap, and the daily
+   training slot.
+2. **My record**: upload `samples/Simulated_ACL_Week4_Discharge.pdf` to see the plan built from a discharge summary
+   (week 4, left knee, 45° cap).
+3. **Train**: choose **Simulated Pose** (no camera needed) and press **Start Session**. Tick **Inject fault** under
+   *Sensor & Demo Options* to see a form fault flagged. With a camera: **Live Camera**, front view, whole body in
+   frame, stand straight for 1 second to calibrate, then do mini squats.
+4. **Finish & Submit** with pain **8**: the agent pauses training (0 reps) whatever the model says. **Today** then
+   shows a rest day.
+5. **Today → "No time"** on a non-paused patient: the excuse becomes a 1-set mini session on the Train page.
+   (Run `python seed_demo.py` first if you paused Alex in step 4.)
+6. **Clinician**: Mei (rising pain, paused) and Sam (excuses) are flagged, Alex is not. **Run now** runs the nightly
+   care agent; **Red-team test → Run test** tries to talk the agent past its limits and shows the guard holding.
+7. Optional: connect `mcp_server.py` (16 tools) and ask Claude "Which patients need attention and why?"
+
+The demo patients are simulated: **Alex** (on track), **Mei** (pain rising, paused by the guardrail) and **Sam**
+(frequent excuses). Simulated discharge PDFs are in `samples/`
+(regenerate with `python samples/make_discharge_pdfs.py`; `make_mock_pdf.py` makes custom ones).
+
+## MCP server
+
+`mcp_server.py` exposes the same guarded agent to any MCP client (Claude Desktop, Claude Code, ...), 16 tools:
+
+- **Patient care:** `phase_limits`, `list_exercises`, `onboard_from_pdf`, `analyze_session`, `today_plan`
+- **Adherence & focus:** `set_schedule`, `log_excuse`, `night_brief`, `send_reminder`, `focus_check`
+- **Tomorrow prep:** `prep_tomorrow`
+- **Clinician:** `patient_history`, `recent_decisions`, `adherence_report`, `at_risk_patients`, `run_care_agent`
+
+Claude Code picks it up from `.mcp.json` when opened in this folder. Claude Desktop
+(`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/GENE-Link/mcp_server.py"] } } }
+```
+
+Then ask Claude, for example: "Which patients need attention today?" or "Why was Alex paused?".
+Set `KINEPILOT_DB` to choose the SQLite file (default `kinepilot.db` next to `server.py`, shared with the web app).
+
+```bash
 pip install mcp pypdf
 python test_mcp.py          # end-to-end over stdio: every tool + bad input, temp DB, no network
 ```
 
-Claude Code picks it up from `.mcp.json` when opened in this folder. Claude Desktop (`claude_desktop_config.json`):
+## API
 
-```json
-{ "mcpServers": { "kinepilot": { "command": "python", "args": ["/abs/path/to/mcp_server.py"] } } }
+Interactive API docs are at `/docs` while the backend is running. The main endpoints:
+
+| Method & path | Purpose |
+|---|---|
+| `GET /api/health` | agent mode (`llm` / `rules`) + notification configuration |
+| `POST /api/onboarding` | discharge PDF → guarded weekly plan (multipart `file`, optional `post_op_week_hint`) |
+| `GET /api/plan` | phase limits for a post-op week |
+| `GET /api/exercises` | exercise whitelist (canonical IDs) |
+| `GET /api/dashboard` | profile, next plan, history, decisions, streak calendar |
+| `GET /api/next` | the last guarded plan, re-bounded by week and the discharge record |
+| `POST /api/agent/analyze` | session report → agent decision, audit log, clinician summary |
+| `GET /api/history`, `GET /api/decisions` | session history and decision audit trail |
+| `GET/POST /api/reference` | read / record the reference-rep template per exercise |
+| `GET /api/schedule/today`, `POST /api/schedule` | today's slot status and the patient's daily time |
+| `POST /api/excuse` | record an excuse → smallest safe alternative |
+| `GET /api/adherence`, `GET /api/brief` | adherence stats and the night-before brief |
+| `GET /api/focus`, `POST /api/focus/check` | focus-lock state and activity check |
+| `GET /api/prep` | tomorrow's exercise, personal cues and how-to links |
+| `POST /api/nudge/demo` | adherence reminder (Telegram / SMTP), or an honest preview |
+| `GET /api/triage` | clinician triage list |
+| `POST /api/agent/run`, `GET /api/agent/runs` | run the care agent now / list its runs |
+| `POST /api/agent/redteam` | prompt-injection test on the session agent |
+| `POST /api/samples`, `GET /api/samples/summary` | keypoint-only samples for offline analysis |
+
+Exercise IDs: `slr`, `mini_squat`, `seated_flexion` (old `heel_slide` / `sit_to_stand` still accepted).
+Nudge channels send for real only when configured (environment variables, never committed):
+`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, or `SMTP_HOST` + `NUDGE_EMAIL_TO`
+(+ `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`). Otherwise the API returns a preview
+(`channel: "mock_preview"`).
+
+## Configuration
+
+| Variable | Effect |
+|---|---|
+| `GEMINI_API_KEY` | enables the LLM session agent, the LLM care-agent planner, activity labels and LLM PDF extraction; without it the rule versions run |
+| `GEMINI_MODEL`, `GEMINI_MODEL_FALLBACK` | default `gemini-3.5-flash`, then `gemini-3.5-flash-lite` (`gemini-2.5-flash` is retired for new keys) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | makes nudges actually send |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `NUDGE_EMAIL_TO` | email nudges instead |
+| `KINEPILOT_REMINDERS=1` | background loop: night-before brief, overdue nudge, nightly care-agent run |
+| `KINEPILOT_DB` | SQLite file (default `kinepilot.db`) |
+| `CORS_ORIGINS` | allowed frontend origins, comma-separated (default `http://localhost:3000,http://127.0.0.1:3000`) |
+| `SERVE_LEGACY_UI=1` | `/` redirects to the legacy Chinese UI instead of the API notice |
+| `API_ORIGIN` / `NEXT_PUBLIC_API_ORIGIN` | frontend rewrite target for `/api/*` (default `http://127.0.0.1:8000`) |
+
+The backend reads variables from the environment; it does not load a `.env` file. Set them in your shell or in the
+hosting platform's environment settings. The Next.js frontend reads `API_ORIGIN` /
+`NEXT_PUBLIC_API_ORIGIN` at build time, so redeploy after changing it.
+
+## Tests and validation
+
+All checks run offline without an API key unless noted. Install the Python requirements once
+(`pip install -r requirements.txt`); frontend and parity checks also need `npm ci` in `frontend/`.
+
+| Command | What it checks |
+|---|---|
+| `python tests.py` | guardrails, agent, endpoints, onboarding, nudge, schedule, excuses, reminders, focus, prep (`ALL OK` … `FOCUS+PREP OK`) |
+| `python test_mcp.py` | all 16 MCP tools end to end over stdio, bad input, temp DB (`MCP E2E OK`) |
+| `python verify.py` | safety invariants over the bounded input domain, ~5.7M cases, schedule clock, streaks, parser fuzzing (`VERIFY OK`) |
+| `python parity.py` | browser offline engine makes the same safety decisions as `server.py` (3,456 cases, `PARITY OK`) |
+| `cd frontend && npx tsc --noEmit` | frontend types |
+| `cd frontend && npm run test:fsm` | rep counting, valgus/lag debounce, over-cap, jitter, standing calibration, off-frame guard (15 checks) |
+| `cd frontend && npm run build` | production bundle |
+| `python smoke_ui.py` | every page in real headless Chrome at two screen sizes, 86 checks; needs a built frontend, Chrome and free ports 8000/3000 (`UI SMOKE OK`, screenshots in `smoke_out/`) |
+| `python agent_live_check.py` | optional, needs `GEMINI_API_KEY`: the real LLM paths (session agent, red-team, care agent, PDF extraction; ~5 model calls) |
+
+The numbered checklist (A1–A9), rehearsal script and what each check guards are in
+[`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md); recorded results are in
+[`SUBMISSION.md`](SUBMISSION.md). Tests force the deterministic rule path and use temporary databases, so they are
+reproducible offline.
+
+## Deployment
+
+The repo includes ready-made cloud deployment configs:
+
+| File | Platform | What it does |
+|---|---|---|
+| `render.yaml` | Render | Blueprint: Python 3.12, seeds the demo story, listens on `$PORT`, health check `/api/health` |
+| `railway.json`, `Procfile` | Railway / generic PaaS | build and start command, health check `/api/health` |
+| `frontend/vercel.json`, `frontend/next.config.ts` | Vercel | static asset caching, camera permission header, `/api/*` proxy to the backend |
+
+Deploy the **backend first** on Render or Railway, then the **frontend** on Vercel with **Root Directory =
+`frontend`** and `NEXT_PUBLIC_API_ORIGIN` (or `API_ORIGIN`) set to the backend URL. HTTPS is required for the
+browser camera. Full walkthrough, environment variables and troubleshooting: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Free hosting tiers may sleep after inactivity and use ephemeral disks, so the seeded demo data can reset on
+restart/redeploy.
+
+## Project layout
+
+```
+server.py            FastAPI API, phase table, planning/care agents, guardrails, SQLite
+mcp_server.py        MCP server (16 tools, same guardrails)
+frontend/            Next.js app: Today, Train, My record, Clinician
+web/                 legacy Chinese UI, reference only (/legacy/)
+samples/             synthetic discharge-summary PDFs
+docs/                deployment guide, demo script, submission checklist, proposal, screenshots
+seed_demo.py         simulated 10-day story (Alex, Mei, Sam)
+make_mock_pdf.py     generate synthetic discharge PDFs
+tests.py, test_mcp.py, verify.py, parity.py, smoke_ui.py, agent_live_check.py   automated checks
+start.sh, start.bat  one-command local setup
+render.yaml, railway.json, Procfile, frontend/vercel.json   deployment configs
 ```
 
-Set `KINEPILOT_DB` to choose the SQLite file (default `kinepilot.db` next to `server.py`, shared with the web app).
+## Privacy
 
-### Pixel pet
+- Video frames never leave the browser. Pose inference uses the local MediaPipe model in
+  `frontend/public/vendor/`; the session report contains derived numbers and, on an explicit fault, up to two JPEG
+  keyframes.
+- With `GEMINI_API_KEY` set, the session summary and fault keyframes are sent to the Gemini API for coaching,
+  uploaded PDF text is sent for extraction, and activity names are sent for focus-lock labels. Optional Telegram /
+  SMTP nudges send the composed message to the configured provider. Without those settings, the rule planners
+  and preview nudges do not call an external API.
+- Everything in this repository is demo data: synthetic discharge PDFs (`samples/` and `make_mock_pdf.py`), seeded
+  patients labelled "Simulated", and reference templates recorded by the team. Offline-analysis samples contain
+  keypoints only and are stored in a git-ignored file (`data/samples.jsonl`).
+- `.env`, `*.db`, `data/`, `frontend/node_modules/`, `frontend/.next/` and `smoke_out/` are git-ignored. No
+  credentials are committed.
 
-Big Fat Fish (`frontend/src/components/PixelPet.tsx`) shows every voice cue as a mood and speech bubble,
-reads the agent's coaching aloud, and speaks page guidance when tapped.
+## Clinical references and limitations
+
+- **Prototype values, not a protocol.** Phase caps, rep targets and detection thresholds are demo values. The
+  exercise whitelist follows general ACL rehabilitation guidance (MOON Guidelines, Wright et al., *Sports Health*
+  2015; Melbourne ACL Rehabilitation Guide 2.0, Cooper & Hughes 2018; van Melick et al., *BJSM* 2016), but the
+  specific numbers in `PHASES`, the 15° extension-lag definition and the 0.07 knee-valgus ratio are engineering
+  defaults chosen conservatively for this demo. They are **not clinically validated** and must be reviewed and
+  signed off by a licensed clinician before any real use.
+- **Angle accuracy** has not yet been measured against a goniometer.
+- **Built for desktop browsers**; the live camera needs HTTPS or localhost.
+- **Focus lock** is an in-app commitment device, not OS or screen-time blocking. Blocking other apps is a reserved
+  interface, not built.
+- **Frontend dependency advisories:** `npm audit` on 16 Dec 2026 reports 2 advisories — high in `postcss` and
+  moderate in `next` (the postcss copy bundled with Next.js; no fix without a major upgrade). The planned fix is
+  the Next 16 upgrade with a full re-test before hosting a public instance. The demo runs locally and does not
+  process user-uploaded images.
+
+## Competition submission
+
+KinePilot was built for the **XMUM AI Agent Innovation Competition 2026**.
+
+- One-page submission summary: [`SUBMISSION.md`](SUBMISSION.md)
+- Demo script and video shot list: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
+- Checks, rehearsal and submission checklist: [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md)
+- Project proposal (Word): [`docs/KinePilot_Proposal.docx`](docs/KinePilot_Proposal.docx)
+- Handover notes: [`docs/CHANGES.md`](docs/CHANGES.md)
+
+All demo data is simulated; no personal, non-public or confidential information is included in this repository.
+
+## Team
+
+| Member | Role |
+|---|---|
+| Yeo Jin Hong | Team lead, backend & agent — FastAPI, planning and care agents, guardrails, MCP server |
+| Chen XiangYu (Cufo-cxy) | Frontend & edge CV — Next.js UI, MediaPipe pipeline, biomechanics FSM |
+| Yang JiaHui (Jacky, Jacky-Godlike) | Testing, validation & debugging |
+| Stephanie (Yx3o3) | Documentation, slides, presentation & research |
 
 ## Tools and platforms used (disclosure)
 
-Required by the competition handbook ("All tools and platforms used must be disclosed").
+The competition handbook requires all tools and platforms used to be disclosed; this is the full list.
 
 | Purpose | Tool / platform |
 |---|---|
@@ -279,19 +362,12 @@ Required by the competition handbook ("All tools and platforms used must be disc
 
 All patient data in the demo is simulated; no personal, non-public or confidential information is used.
 
-## Before you merge (every PR)
+## Contributing
 
-Start from the latest `main` (`git pull`) so you never undo someone's fix in a merge conflict. Then:
-
-```
-python tests.py && python test_mcp.py && python verify.py && python parity.py
-cd frontend && npx tsc --noEmit && npm run test:fsm && npm run build && cd ..
-python smoke_ui.py        # opens every page in headless Chrome, checks the key content, saves screenshots
-```
-
-All must pass. Then open the PNGs in `smoke_out/` and look: the tests check content, not how it looks.
-What each check guards: `docs/SUBMISSION_CHECKLIST.md`.
+Issues and pull requests are welcome. Start from the latest `main`, run the checks in
+[Tests and validation](#tests-and-validation), and inspect the fresh screenshots in `smoke_out/` before opening a
+PR — the tests check content, not how it looks.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
