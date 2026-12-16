@@ -50,20 +50,23 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 10. Backup: if the camera fails, use Load Local Video with the demo videos.
 11. Turn off Wi-Fi and repeat steps 3-6: everything except Gemini and Telegram must still work.
 
-## C. Things the team still has to produce
+## C. Submission status (updated 16 Dec 2026)
 
 | Item | Owner | Status |
 |---|---|---|
-| Demo video (2-3 min) for the submission | Yang JiaHui (Jacky) records, team edits | to re-record: the 15 Dec clips showed no squats and captured the OBS window; use the shot list in D |
-| MAE table: 10-15 goniometer samples vs Freeze (MAE) readings | Yang JiaHui (Jacky) | not done for submission; slide states "not yet measured" (no invented numbers). Before the 20 Dec final if possible |
-| Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | after the competition (pilot) | planned |
+| Demo video (3 min) for the submission | Yang JiaHui (Jacky) records, team edits | **done** — public YouTube link: https://youtu.be/3GuojbiyOPQ |
+| Synthetic-rig angle check (15 static poses, no human data) | Yang JiaHui (Jacky) | **done** — MAE 3.98°, max 6.63°, reported as synthetic ground truth in the pitch deck (slide 11) |
+| Human smartphone-goniometer MAE study | after the competition (pilot) | **not done** — no human goniometer values are claimed; the deck states the protocol as next, not completed |
+| Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | after the competition (pilot) | planned; clinician sign-off pending |
 | Telegram bot token for the live nudge demo (env var only, never commit) | Yeo Jin Hong | done |
-| Pitch deck (14 slides, English) | Stephanie, Yeo Jin Hong | done; PDF export for the form |
-| Exercise demo clips in `frontend/public/demo-videos/` (camera backup) | Yang JiaHui (Jacky) | missing; needed for the 20 Dec on-site backup, not for the form |
+| Presentation slides (15 slides, English) | Stephanie, Yeo Jin Hong | **done** — PDF and editable PPTX in `submission/` |
+| Exercise demo clips for the on-site camera backup | Yang JiaHui (Jacky) | prepared locally for the 20 Dec on-site backup; not required for the online form and not bundled in this repository |
+| Browser demo on GitHub Pages | team | **live** — https://genie-linkpilot-xmum.github.io/GENE-Link/ (static patient flow; backend-dependent pages need the full app) |
 
 ## D. Files to submit (typical; adjust to the official list)
 
 - Source: GitHub repo link (or zip of `main` after the PR merges). No `node_modules`, `.next`, `*.db`, `.env`.
+- Presentation slides: `submission/KinePilot_Roadshow.pdf` (final) and `submission/KinePilot_Roadshow.pptx`.
 - README: what it is, how to run, safety disclaimer (present).
 - Demo video (2-3 min), shot list (run `python seed_demo.py` first; screen record only the browser, not OBS):
   1. Today page: Alex's streak, ROM chart "never above the safe cap" (15 s).
@@ -73,6 +76,6 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
   5. Today: "No time" on a non-paused patient, then Train header "Mini session · 1 set of N" (20 s).
   6. Clinician: Mei and Sam flagged, Alex not; open the decision log (20 s).
   7. Optional: MCP question "Which patients need attention and why?" in Claude (15 s).
-- Pitch deck: problem (adherence), solution, safety design (LLM never sets a number), MAE validation, vs ReACL/others, team.
-- Validation evidence: MAE table, test output screenshots (A1-A4).
+- Presentation slides: concept, problem statement, solution, safety design (the LLM never sets a number), validation, limitations, team.
+- Validation evidence: synthetic-rig MAE (labelled as such), test commands and outputs in this checklist and `SUBMISSION.md`; the human goniometer study is still open and is not claimed.
 - Disclaimer on every artifact: prototype, simulated data only, not medical advice.

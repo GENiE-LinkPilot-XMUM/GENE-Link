@@ -107,7 +107,7 @@ half-depth rep "cheat" by matching only the low-angle parts of the reference:
 
 `DTW_STEP_PENALTY` discourages degenerate warping. These numbers are unit-checked (see §4).
 
-### Changed: accuracy pass (why "识别有点不准")
+### Changed: accuracy pass (why tracking felt slightly off)
 
 1. **Model**: the app used `pose_landmarker_lite.task`. It now loads `pose_landmarker_full.task` and
    falls back to lite, then to the CPU delegate. The HUD shows which one is active (`full / GPU`).

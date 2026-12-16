@@ -1,17 +1,33 @@
-# KinePilot — competition submission
+# KinePilot — submission materials
 
 Team GENE-Link · XMUM AI Agent Innovation Competition 2026
 
-Everything for judging is in this one repository:
+> **Prototype. All patient data is simulated. Not medical advice.**
 
-| # | Item | Where |
-|---|---|---|
-| 1 | **Slides** (14-slide pitch deck) | [KinePilot_pitch_deck.pdf](KinePilot_pitch_deck.pdf) · [PowerPoint](KinePilot_pitch_deck.pptx) |
-| 2 | **Source code** | This repository. Web app: [`frontend/`](../frontend). Agent, guardrails and API: [`server.py`](../server.py), [`train.py`](../train.py), [`mcp_server.py`](../mcp_server.py). Run it: [Quick start for judges](../README.md#quick-start-for-judges-one-command) |
-| 3 | **Demo video** (3 min) | https://youtu.be/3GuojbiyOPQ |
-| 4 | **Live deployment** | https://genie-linkpilot-xmum.github.io/GENE-Link/ |
+KinePilot is an AI agent for ACL rehabilitation at home. It reads the discharge summary, plans the next
+session inside code-owned safety caps, watches every rep through the browser camera, turns excuses into
+the smallest safe action, and tells the clinician who needs attention and why. The design rule is
+**the model advises, the code decides.**
 
-## 3. Demo video
+## Official submission materials
+
+| Required material | File / access |
+|---|---|
+| **Presentation slides** | [KinePilot_Roadshow.pdf](KinePilot_Roadshow.pdf) (final, 15 slides) · [editable PPTX](KinePilot_Roadshow.pptx) |
+| **AI Agent prototype (MVP)** | [Browser demo](https://genie-linkpilot-xmum.github.io/GENE-Link/) · [source code](https://github.com/GENiE-LinkPilot-XMUM/GENE-Link) · [local run instructions](../SUBMISSION.md#access-the-prototype-mvp) |
+| **Project proposal (Word, optional)** | [KinePilot_Proposal.docx](../docs/KinePilot_Proposal.docx) |
+
+## Access the prototype
+
+- **Browser demo, no install:** https://genie-linkpilot-xmum.github.io/GENE-Link/ — the patient flow
+  (Today, Train, My record) with the deterministic browser fallback. No backend or API key is involved.
+  The clinician triage, care agent, red-team test and live LLM paths need the full app.
+- **Full app locally:** clone the repository and run `start.bat` (Windows) or `sh start.sh`
+  (macOS / Linux). Needs Python 3.10+ and Node.js 20+; no API key is required. It opens at
+  http://localhost:3000. Optional: set `GEMINI_API_KEY` for the live agent paths.
+- **Already recorded walkthrough:** the 3-minute demo video below.
+
+## Demo video (3 min)
 
 [![Watch the 3-minute KinePilot demo on YouTube](../docs/screenshots/demo-cover.jpg)](https://youtu.be/3GuojbiyOPQ)
 
@@ -27,28 +43,12 @@ What the film shows, in order:
 6. **Clinician**: the care agent reviews every patient; a red-team message cannot push the limits.
 7. **Tested**: 5.7 M guard cases, 3,456 parity checks, 86 UI checks, 16 MCP tools.
 
-## 4. Live deployment
+## More details
 
-https://genie-linkpilot-xmum.github.io/GENE-Link/ is the web app from `frontend/`, served by GitHub Pages. It runs in the browser with simulated data:
-
-- **Today**: the patient dashboard, ROM trend and safe cap.
-- **Train**: the live form check. Use *Live Camera* (pose runs on the device; video never leaves the browser) or *Simulated Pose* with no camera.
-
-The agent features (clinician triage, nightly care agent, red-team test, discharge-PDF parsing, next-session
-planning) need the Python backend, which is not hosted. Run the full app locally with one command:
-[Quick start for judges](../README.md#quick-start-for-judges-one-command).
-
-## Links
-
-- Slides: [PDF](KinePilot_pitch_deck.pdf) · [PowerPoint](KinePilot_pitch_deck.pptx)
-- Demo video: https://youtu.be/3GuojbiyOPQ
-- Live deployment: https://genie-linkpilot-xmum.github.io/GENE-Link/
-- Source code: https://github.com/GENiE-LinkPilot-XMUM/GENE-Link
-- Submission summary: [SUBMISSION.md](../SUBMISSION.md)
-- Full documentation: [README.md](../README.md)
-- Project proposal: [docs/KinePilot_Proposal.docx](../docs/KinePilot_Proposal.docx)
+- One-page submission summary: [SUBMISSION.md](../SUBMISSION.md)
+- Full documentation: [README.md](../README.md) (design, safety, API, privacy, clinical references, tools disclosure)
 - Demo script and shot list: [docs/DEMO_SCRIPT.md](../docs/DEMO_SCRIPT.md)
 - Tests and validation: [docs/SUBMISSION_CHECKLIST.md](../docs/SUBMISSION_CHECKLIST.md)
-- Deployment notes: [docs/DEPLOY.md](../docs/DEPLOY.md)
+- Deployment notes (English): [docs/DEPLOY.md](../docs/DEPLOY.md)
 
-> Prototype. All patient data is simulated. Not medical advice.
+All patient records, discharge PDFs and demo data are simulated; no personal, non-public or confidential information is included.
