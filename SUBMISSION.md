@@ -46,6 +46,7 @@ Optional, for the live LLM paths: set `GEMINI_API_KEY` in the environment before
 
 ## Materials
 
+- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ ([demo page](submission/README.md)).
 - Pitch deck: submitted with this form (PDF).
 - Project proposal (Word): [docs/KinePilot_Proposal.docx](docs/KinePilot_Proposal.docx).
 - Demo script and video shot list: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
