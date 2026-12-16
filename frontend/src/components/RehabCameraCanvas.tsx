@@ -116,6 +116,14 @@ export function RehabCameraCanvas({
   const repIndexRef = useRef<number>(0);
   const prevPhaseRef = useRef<LiveTelemetry["phase"]>("idle");
   const lastLandmarksRef = useRef<Point2D[] | null>(null);
+  const lastOverlayRef = useRef<{
+    bio: BiomechanicsFrame;
+    primaryAngle: number;
+    kneeAngle: number;
+    isFault: boolean;
+    faults: FaultReason[];
+    allLandmarks: Point2D[] | null;
+  } | null>(null);
 
   const [sourceMode, setSourceMode] = useState<VideoSourceMode>("camera");
   // getUserMedia is never called on mount: the camera only opens when the user asks for it.
@@ -217,6 +225,7 @@ export function RehabCameraCanvas({
     repIndexRef.current = 0;
     prevPhaseRef.current = "idle";
     lastLandmarksRef.current = null;
+    lastOverlayRef.current = null;
     lastTelemetrySigRef.current = "";
     calibRef.current = { samples: [], frames: 0, offset: null };
     setLiveBadge(DEFAULT_TELEMETRY);
@@ -274,9 +283,9 @@ export function RehabCameraCanvas({
                 numPoses: 1,
                 // 0.6: filters background passers-by (team guide recommends 0.6-0.7); the low end so a
                 // patient standing back for a full-leg view is not dropped. Confirm with a real camera.
-                minPoseDetectionConfidence: 0.6,
-                minPosePresenceConfidence: 0.6,
-                minTrackingConfidence: 0.6,
+                minPoseDetectionConfidence: 0.55,
+                minPosePresenceConfidence: 0.55,
+                minTrackingConfidence: 0.5,
               });
               usedModel = `${m.name} / ${delegate}`;
               break;
@@ -342,6 +351,8 @@ export function RehabCameraCanvas({
     const video = videoRef.current;
     setPresetMissing(false);
     lastVideoTimeRef.current = -1;
+    lastLandmarksRef.current = null;
+    lastOverlayRef.current = null;
 
     async function attachSource() {
       if (!video) return;
@@ -754,10 +765,29 @@ export function RehabCameraCanvas({
                     p.preferredSide,
                     aspect
                   );
+                } else {
+                  lastLandmarksRef.current = null;
+                  lastOverlayRef.current = null;
                 }
               } catch {
                 // ignore loop timestamp jitter
               }
+            } else if (lastOverlayRef.current) {
+              // Redraw previous frame's skeleton on intermediate 60fps frames so overlay never flickers off
+              const prev = lastOverlayRef.current;
+              drawOverlay(
+                ctx,
+                canvas.width,
+                canvas.height,
+                mirror,
+                prev.bio,
+                prev.primaryAngle,
+                prev.kneeAngle,
+                prev.isFault,
+                prev.faults,
+                p.exercise,
+                prev.allLandmarks
+              );
             }
           }
 
@@ -775,14 +805,42 @@ export function RehabCameraCanvas({
             bio = null;
           }
           // Off-frame or unseen hip/knee/ankle are guesses: show a prompt, never count them or flag the cap.
+          // Side-view seated poses often have slight chair/clothing occlusion at hip/ankle, so allow 0.4 visibility while still requiring in-frame coords.
           if (bio && p.sourceMode !== "synthetic") {
             const j = bio.joints2D;
-            const inView = legInView([j.hip, j.knee, j.ankle]);
+            const minVis = p.view === "side" ? 0.4 : 0.5;
+            const inView = legInView([j.hip, j.knee, j.ankle], minVis);
             if (inView !== !outOfViewRef.current) {
               outOfViewRef.current = !inView;
               reportStatus(inView ? "Leg in view — tracking." : "Step back: hip, knee and ankle must all be in view.");
             }
-            if (!inView) bio = null;
+            if (!inView) {
+              // Still draw whole-body ghost landmarks so the user can see tracking & adjust framing
+              if (lastLandmarksRef.current && lastLandmarksRef.current.length >= 33) {
+                const W = canvas.width;
+                const H = canvas.height;
+                const k = W / 640;
+                ctx.save();
+                ctx.lineWidth = Math.max(2, 3 * k);
+                ctx.strokeStyle = "rgba(255,255,255,0.4)";
+                ctx.beginPath();
+                for (const [a, b] of BODY_CONNECTIONS) {
+                  const pa = lastLandmarksRef.current[a];
+                  const pb = lastLandmarksRef.current[b];
+                  if (!pa || !pb || (pa.visibility ?? 1) < 0.3 || (pb.visibility ?? 1) < 0.3) continue;
+                  const ax = (mirror ? 1 - pa.x : pa.x) * W;
+                  const ay = pa.y * H;
+                  const bx = (mirror ? 1 - pb.x : pb.x) * W;
+                  const by = pb.y * H;
+                  ctx.moveTo(ax, ay);
+                  ctx.lineTo(bx, by);
+                }
+                ctx.stroke();
+                ctx.restore();
+              }
+              lastOverlayRef.current = null;
+              bio = null;
+            }
           }
           if (bio) {
             const tSec = nowMs / 1000;
@@ -829,6 +887,15 @@ export function RehabCameraCanvas({
               p.isRecording && confident && !calibrating
             );
 
+            const allLm = p.sourceMode === "synthetic" ? null : lastLandmarksRef.current;
+            lastOverlayRef.current = {
+              bio,
+              primaryAngle: stepRes.primaryAngleDeg,
+              kneeAngle: smoothKnee,
+              isFault: stepRes.isFault,
+              faults: stepRes.activeFaults,
+              allLandmarks: allLm,
+            };
             drawOverlay(
               ctx,
               canvas.width,
@@ -840,7 +907,7 @@ export function RehabCameraCanvas({
               stepRes.isFault,
               stepRes.activeFaults,
               p.exercise,
-              p.sourceMode === "synthetic" ? null : lastLandmarksRef.current
+              allLm
             );
 
             if (p.isRecording) {

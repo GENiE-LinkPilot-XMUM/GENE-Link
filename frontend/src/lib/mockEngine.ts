@@ -255,7 +255,8 @@ export function runMockAgentAnalysis(payload: SessionReportPayload): AgentAnalys
     reason = "template_match<60";
   }
 
-  let updatedFlex = Math.min(cap, Math.round(payload.cap_flexion_deg) + 5);
+  const effCap = Math.min(cap, Math.round(payload.cap_flexion_deg));
+  let updatedFlex = Math.min(cap, effCap + 5);
   let updatedReps = Math.min(20, payload.target_reps + 1);
   let nextExercise: ExerciseId = ex;
 
@@ -263,7 +264,7 @@ export function runMockAgentAnalysis(payload: SessionReportPayload): AgentAnalys
     updatedFlex = Math.min(cap, 30);
     updatedReps = 0;
   } else if (action === "downgrade") {
-    updatedFlex = Math.max(20, Math.min(cap, Math.round(payload.cap_flexion_deg) - 10));
+    updatedFlex = Math.max(20, effCap - 10);
     updatedReps = Math.max(4, payload.target_reps - 2);
   } else {
     // Rotate to next unlocked exercise if session was clean
