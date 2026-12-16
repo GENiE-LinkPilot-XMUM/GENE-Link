@@ -46,8 +46,11 @@ Optional, for the live LLM paths: set `GEMINI_API_KEY` in the environment before
 
 ## Materials
 
-- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ ([demo page](submission/README.md)).
-- Pitch deck: submitted with this form (PDF).
+- **Submission page (slides, source, video, live demo):** [submission/README.md](submission/README.md).
+- **Slides (pitch deck):** [submission/KinePilot_pitch_deck.pdf](submission/KinePilot_pitch_deck.pdf) ([PowerPoint](submission/KinePilot_pitch_deck.pptx)).
+- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ.
+- **Live deployment:** https://genie-linkpilot-xmum.github.io/GENE-Link/ (web app; the agent features need the local backend: `start.bat` / `start.sh`).
+- **Source code:** https://github.com/GENiE-LinkPilot-XMUM/GENE-Link.
 - Project proposal (Word): [docs/KinePilot_Proposal.docx](docs/KinePilot_Proposal.docx).
 - Demo script and video shot list: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 - Full documentation: [README.md](README.md) (design, safety, API, privacy, clinical references).

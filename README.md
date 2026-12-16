@@ -9,13 +9,16 @@ the final word.
 
 [![Watch the 3-minute KinePilot demo on YouTube](docs/screenshots/demo-cover.jpg)](https://youtu.be/3GuojbiyOPQ)
 
-**▶ [Watch the 3-min demo on YouTube](https://youtu.be/3GuojbiyOPQ)** · [demo page](submission/README.md)
+**▶ [Watch the 3-min demo on YouTube](https://youtu.be/3GuojbiyOPQ)** · [Slides (PDF)](submission/KinePilot_pitch_deck.pdf) · [Live demo](https://genie-linkpilot-xmum.github.io/GENE-Link/) · [Submission page](submission/README.md)
 
 ## Links
 
-- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ · [demo page](submission/README.md)
-- **Submission summary:** [SUBMISSION.md](SUBMISSION.md)
+- **Submission page (slides, source, video, live demo):** [submission/README.md](submission/README.md)
+- **Slides (pitch deck):** [PDF](submission/KinePilot_pitch_deck.pdf) · [PowerPoint](submission/KinePilot_pitch_deck.pptx)
+- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ
+- **Live deployment:** https://genie-linkpilot-xmum.github.io/GENE-Link/ (web app in the browser; the agent features need the local backend, see Quick start)
 - **Source code:** https://github.com/GENiE-LinkPilot-XMUM/GENE-Link
+- **Submission summary:** [SUBMISSION.md](SUBMISSION.md)
 - **Project proposal:** [docs/KinePilot_Proposal.docx](docs/KinePilot_Proposal.docx)
 - **Demo script and shot list:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
 - **Tests and validation:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md)
