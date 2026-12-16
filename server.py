@@ -117,11 +117,12 @@ class Report(BaseModel):
 def base_numbers(r: Report, action: str) -> tuple[int, int]:
     """Upper bound (flexion, reps) for an action. Nothing may exceed it."""
     cap = phase(r.week)["max_flexion_deg"]
+    eff_cap = min(cap, int(r.cap_flexion_deg))
     if action == "pause":
         return min(cap, 30), 0
     if action == "downgrade":
-        return max(MIN_FLEXION, min(cap, int(r.cap_flexion_deg) - 10)), max(4, r.target_reps - 2)
-    return min(cap, int(r.cap_flexion_deg) + 5), min(MAX_REPS, r.target_reps + 1)
+        return max(MIN_FLEXION, eff_cap - 10), max(4, r.target_reps - 2)
+    return min(cap, eff_cap + 5), min(MAX_REPS, r.target_reps + 1)
 
 
 def decide(r: Report) -> dict:
@@ -307,7 +308,7 @@ def rule_agent(run: Run):
     run.write_clinician_report()
 
 
-def llm_agent(run: Run, keyframes: list[str]) -> str:
+def llm_agent(run: Run, keyframes: list[str], model: str | None = None) -> str:
     from google import genai
     from google.genai import types
     system = (
@@ -329,16 +330,18 @@ def llm_agent(run: Run, keyframes: list[str]) -> str:
              + (f" Patient's answer to your previous follow-up question: {r.last_answer!r}." if r.last_answer else "")]
     for url in keyframes[:2]:
         if url.startswith("data:image/jpeg;base64,"):
-            raw = base64.b64decode(url.split(",", 1)[1])
-            if len(raw) < 300_000:
+            try:
+                raw = base64.b64decode(url.split(",", 1)[1], validate=True)
+            except Exception:
+                continue
+            if 0 < len(raw) < 300_000:
                 parts.append(types.Part.from_bytes(data=raw, mime_type="image/jpeg"))
-    resp = gemini(
-        parts,
-        types.GenerateContentConfig(
-            system_instruction=system,
-            tools=[run.get_history, run.get_limits, run.propose_next_session, run.ask_user,
-                   run.write_clinician_report],
-            http_options=types.HttpOptions(timeout=20000)))
+    cfg = types.GenerateContentConfig(
+        system_instruction=system,
+        tools=[run.get_history, run.get_limits, run.propose_next_session, run.ask_user,
+               run.write_clinician_report],
+        http_options=types.HttpOptions(timeout=20000))
+    resp = genai.Client().models.generate_content(model=model, contents=parts, config=cfg) if model else gemini(parts, cfg)
     return (resp.text or "").strip()
 
 
@@ -346,12 +349,14 @@ def run_agent(r: Report) -> tuple[Run, str, str]:
     rules = decide(r)
     run, mode, coaching = Run(r, rules), "rules", ""
     if os.environ.get("GEMINI_API_KEY") and rules["next_session_action"] != "pause":
-        try:
-            coaching = llm_agent(run, r.error_keyframes)
-            mode = "llm"
-        except Exception as e:  # demo must not die on network/key/model errors
-            print("gemini agent failed:", repr(e), file=sys.stderr)  # stderr: stdout is the MCP stdio channel
-            run = Run(r, rules)
+        for m in dict.fromkeys((MODEL, MODEL_FALLBACK)):
+            attempt = Run(r, rules)
+            try:
+                coaching = llm_agent(attempt, r.error_keyframes, model=m)
+                run, mode = attempt, "llm"
+                break
+            except Exception as e:  # demo must not die on network/key/model errors
+                print(f"gemini agent ({m}) failed:", repr(e), file=sys.stderr)  # stderr: stdout is the MCP stdio channel
     if mode == "rules":
         rule_agent(run)
     elif not run.prop:
@@ -492,6 +497,10 @@ def analyze(r: Report):  # sync def -> runs in threadpool, Gemini call does not 
     rec, claimed = record_week_now(r.patient_id), r.week
     if rec is not None and claimed > rec:
         r = r.model_copy(update={"week": rec})
+    # clamp claimed cap_flexion_deg to the phase ceiling so a tampered client cap cannot neutralize downgrade
+    phase_cap = phase(r.week)["max_flexion_deg"]
+    if r.cap_flexion_deg > phase_cap:
+        r = r.model_copy(update={"cap_flexion_deg": float(phase_cap)})
     rules = decide(r)
     run, mode, coaching = run_agent(r)
     if r.week != claimed:
@@ -502,6 +511,8 @@ def analyze(r: Report):  # sync def -> runs in threadpool, Gemini call does not 
     run.add("final", f"{final['next_session_action']} -> {final['next_exercise']}, "
             f"flex<={final['updated_max_flexion']}, reps={final['updated_target_reps']}")
     run.question = run.question or (CHECK_IN_REST if final["next_session_action"] == "pause" else CHECK_IN)
+    if not run.report:
+        run.report = clinician_report(r, history(r.patient_id, 5))
     final.update(coaching_feedback=coaching or FALLBACK[final["next_session_action"]],
                  agent_mode=mode, agent_log=run.log, question=run.question, clinician_report=run.report)
     with db() as c:
@@ -1019,7 +1030,8 @@ def patient_snapshot(pid: str) -> dict:
     return dict(patient_id=pid, name=(prof.get("patient_name") or pid).split(" (")[0], week=patient_week(pid),
                 status=st["status"], streak=streak(pid)[0], adherence_7d_pct=a["adherence_pct"],
                 excuses_7d=a["excuses"], last_pains=[h["pain"] for h in reversed(hist)],
-                last_action=hist[0]["action"] if hist else None, slot=(st["schedule"] or {}).get("slot"))
+                last_action=hist[0]["action"] if hist else None, slot=(st["schedule"] or {}).get("slot"),
+                channel=(st["schedule"] or {}).get("channel") or "telegram")
 
 
 def rule_plan(snaps: list[dict], flags: dict) -> list[dict]:
