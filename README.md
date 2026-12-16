@@ -11,7 +11,7 @@ the final word.
 |---|---|---|
 | ![Knee valgus caught live](docs/screenshots/rehab-valgus.jpg) | ![Dashboard](docs/screenshots/dashboard.jpg) | ![Clinician triage](docs/screenshots/clinician.jpg) |
 
-**Quick links:** [Quick start](#quick-start) · [Try it in 3 minutes](#try-it-in-3-minutes) · [MCP server](#mcp-server) · [API](#api) · [Tests](#tests-and-validation) · [Deployment](#deployment) · [Competition submission](SUBMISSION.md)
+**Quick links:** [Demo video](https://youtu.be/3GuojbiyOPQ) · [Quick start](#quick-start) · [Try it in 3 minutes](#try-it-in-3-minutes) · [MCP server](#mcp-server) · [API](#api) · [Tests](#tests-and-validation) · [Deployment](#deployment) · [Competition submission](SUBMISSION.md)
 
 ## Why it matters
 
@@ -330,6 +330,7 @@ render.yaml, railway.json, Procfile, frontend/vercel.json   deployment configs
 
 KinePilot was built for the **XMUM AI Agent Innovation Competition 2026**.
 
+- **Demo video (3 min, YouTube):** [Watch KinePilot in action](https://youtu.be/3GuojbiyOPQ)
 - One-page submission summary: [`SUBMISSION.md`](SUBMISSION.md)
 - Demo script and video shot list: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
 - Checks, rehearsal and submission checklist: [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md)
