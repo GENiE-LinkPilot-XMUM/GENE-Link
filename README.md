@@ -11,7 +11,10 @@ the final word.
 
 ## Links
 
-- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ · [demo page](submission/README.md)
+- **Browser demo (no install):** https://genie-linkpilot-xmum.github.io/GENE-Link/ — static patient-flow demo; the full app runs locally
+- **Demo video (3 min):** https://youtu.be/3GuojbiyOPQ · [submission index](submission/README.md)
+- **Presentation slides:** [submission/KinePilot_Roadshow.pdf](submission/KinePilot_Roadshow.pdf) · [editable PPTX](submission/KinePilot_Roadshow.pptx)
+- **Submission index:** [submission/README.md](submission/README.md)
 - **Submission summary:** [SUBMISSION.md](SUBMISSION.md)
 - **Source code:** https://github.com/GENiE-LinkPilot-XMUM/GENE-Link
 - **Project proposal:** [docs/KinePilot_Proposal.docx](docs/KinePilot_Proposal.docx)
@@ -23,6 +26,10 @@ the final word.
 ## Quick start for judges (one command)
 
 Competition submission summary: [SUBMISSION.md](SUBMISSION.md).
+
+**No install:** open the [browser demo](https://genie-linkpilot-xmum.github.io/GENE-Link/) for the
+patient flow (Today, Train, My record). The clinician triage, care agent and live LLM paths need the
+full local app. The static demo uses the deterministic browser fallback and simulated data only.
 
 Needs Python 3.10+ and Node.js 20+. Works without any API key (rule planners take over).
 
@@ -314,6 +321,7 @@ frontend/            Next.js app: Today, Train, My record, Clinician
 web/                 legacy Chinese UI, reference only (/legacy/)
 samples/             synthetic discharge-summary PDFs
 docs/                deployment guide, demo script, submission checklist, proposal, screenshots
+submission/          competition index, final presentation slides (PDF + editable PPTX), demo video page
 seed_demo.py         simulated 10-day story (Alex, Mei, Sam)
 make_mock_pdf.py     generate synthetic discharge PDFs
 tests.py, test_mcp.py, verify.py, parity.py, smoke_ui.py, agent_live_check.py   automated checks
@@ -358,6 +366,11 @@ render.yaml, railway.json, Procfile, frontend/vercel.json   deployment configs
 KinePilot was built for the **XMUM AI Agent Innovation Competition 2026**.
 
 - **Demo video (3 min, YouTube):** [Watch KinePilot in action](https://youtu.be/3GuojbiyOPQ)
+- **Presentation slides (PDF):** [`submission/KinePilot_Roadshow.pdf`](submission/KinePilot_Roadshow.pdf)
+  ([editable PPTX](submission/KinePilot_Roadshow.pptx))
+- **Browser demo (no install):** https://genie-linkpilot-xmum.github.io/GENE-Link/ (static patient flow;
+  full clinician and LLM paths need the local app)
+- Submission index: [`submission/README.md`](submission/README.md)
 - One-page submission summary: [`SUBMISSION.md`](SUBMISSION.md)
 - Demo script and video shot list: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
 - Checks, rehearsal and submission checklist: [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md)

@@ -1,86 +1,86 @@
-# KinePilot 云端全栈部署指南（GitHub + Vercel + Render / Railway）
+# KinePilot cloud deployment guide (GitHub + Vercel + Render / Railway)
 
-> **免责声明：** 本项目为黑客松演示原型，仅使用模拟病历与志愿者测试数据，非医疗器械或临床建议。
+> **Disclaimer:** this is a hackathon demonstration prototype. It uses simulated records and volunteer test data only. It is not a medical device or clinical advice.
 
 ---
 
-## 1. 部署架构总览
+## 1. Deployment architecture
 
 ```text
-[用户浏览器 (HTTPS)]
-        │  页面 & 离线 MediaPipe 3D 模型 (/vendor/*.wasm, *.task，本地摄像头直跑)
+[Patient browser (HTTPS)]
+        │  UI and the offline MediaPipe 3D model (/vendor/*.wasm, *.task; camera inference runs locally)
         ▼
 [Vercel (Next.js App Router, Root Directory = frontend)]
         │  Next.js rewrites: /api/*  ──▶  ${NEXT_PUBLIC_API_ORIGIN}/api/*
         ▼
-[Render 或 Railway (FastAPI backend: server.py + SQLite + seed_demo.py)]
-        │  可选调用：Gemini API (gemini-3.5-flash) / Telegram Bot / SMTP
+[Render or Railway (FastAPI backend: server.py + SQLite + seed_demo.py)]
+        │  Optional calls: Gemini API (gemini-3.5-flash) / Telegram Bot / SMTP
 ```
 
-**核心优势：**
-- **全站原生 HTTPS**：浏览器端无需额外配置证书即可正常调用 `getUserMedia` 摄像头。
-- **同源代理免跨域**：`frontend/next.config.ts` 将所有 `/api/*` 请求在 Vercel 服务端直接转发到后端域名，前端无 CORS 跨域报错，同时自动去掉环境变量末尾多余的 `/`。
-- **内置弹性与兜底**：`frontend/src/lib/api.ts` 已针对跨区网络与免费版后端冷启动将超时上调至 `6–12s`；若后端休眠超时，前端自动降级到 `Demo Mock` 模式保证界面不崩。
+**Why this setup works:**
+- **HTTPS end to end:** the browser can call `getUserMedia` for the camera without any extra certificate setup.
+- **Same-origin proxy, no CORS:** `frontend/next.config.ts` forwards every `/api/*` request from the Vercel server to the backend domain, so the browser never hits a CORS error. A trailing `/` in the environment variable is removed automatically.
+- **Built-in resilience and fallback:** `frontend/src/lib/api.ts` uses 6–12 s timeouts for cross-region networks and free-tier backend cold starts. If a sleeping backend times out, the UI falls back to **Demo Mock** mode instead of breaking.
 
 ---
 
-## 2. 仓库内已配好的部署文件
+## 2. Deployment files already in the repository
 
-| 文件 | 平台 | 作用 |
+| File | Platform | Purpose |
 |---|---|---|
-| `render.yaml` | Render | 一键 Blueprint 配置（Python 3.12.8、自动执行 `seed_demo.py`、监听 `$PORT`、健康检查 `/api/health`） |
-| `railway.json` | Railway | Nixpacks 构建与启动命令、健康检查 `/api/health`（60s 超时）、失败自动重启 |
-| `Procfile` | Railway / 通用 PaaS | 标准 Web 启动命令兜底 |
-| `frontend/vercel.json` | Vercel | 为 `/vendor/*` 离线 MediaPipe 模型开启 1 年强缓存，并配置 `Permissions-Policy: camera=(self)` 允许同源摄像头 |
-| `frontend/next.config.ts` | Vercel | 读取 `API_ORIGIN` 或 `NEXT_PUBLIC_API_ORIGIN`，去除末尾 `/` 后代理 `/api/:path*` |
+| `render.yaml` | Render | One-click Blueprint: Python 3.12.8, runs `seed_demo.py`, listens on `$PORT`, health check `/api/health` |
+| `railway.json` | Railway | Nixpacks build and start command, `/api/health` health check (60 s timeout), restart on failure |
+| `Procfile` | Railway / generic PaaS | Standard web start command as a fallback |
+| `frontend/vercel.json` | Vercel | One-year caching for the offline `/vendor/*` MediaPipe model and `Permissions-Policy: camera=(self)` for same-origin camera access |
+| `frontend/next.config.ts` | Vercel | Reads `API_ORIGIN` or `NEXT_PUBLIC_API_ORIGIN`, removes a trailing `/`, and proxies `/api/:path*` |
 
 ---
 
-## 3. 部署前准备（GitHub）
+## 3. Before deploying (GitHub)
 
-确认你要部署的分支（例如 `main` 或 `dev-cxy`）已经包含了上述配置文件并推送到 GitHub 仓库（如 `GENiE-LinkPilot-XMUM/GENE-Link`）。
+Make sure the branch you want to deploy (`main` or `dev-cxy`, for example) contains the files above and has been pushed to the GitHub repository (for example, `GENiE-LinkPilot-XMUM/GENE-Link`).
 
-> **安全提醒：** 已确保 `frontend/package.json` 中的 `next` 升级至 `^15.5.31`（修复 CVE-2025-66478），可正常通过 Vercel 构建安全扫描。
+> **Security note:** `next` in `frontend/package.json` is already at `^15.5.31` (the fix for CVE-2025-66478), so the build passes Vercel's security scan.
 
 ---
 
-## 4. 第一步：部署后端（Render 与 Railway 二选一）
+## 4. Step 1: deploy the backend (choose Render or Railway)
 
-**务必先部署后端拿到公网 HTTPS 域名，再配置并部署前端。**
+**Deploy the backend first and obtain its public HTTPS domain before configuring and deploying the frontend.**
 
-### 方案 A：Render（免费档无需绑卡，有 `render.yaml`）
+### Option A: Render (free tier, no card required; includes `render.yaml`)
 
-#### 方式 1：Blueprint 一键导入（推荐）
-1. 登录 [render.com](https://render.com) → 点击 **New +** → **Blueprint**。
-2. 选择你的 GitHub 仓库与目标分支（`main` 或 `dev-cxy`），Render 会自动识别根目录下的 `render.yaml`。
-3. 如需启用真实大模型和推送，在弹窗中填入可选环境变量（留空则自动使用规则引擎与预览模式）：
-   - `GEMINI_API_KEY`：Gemini API Key（启用真实规划 Agent、Care Agent 与 Red-team 测试）
-   - `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID`：Telegram 机器人凭证（启用真实缺勤催练消息）
-   - `KINEPILOT_DB`：可选，数据库文件路径（默认当前目录 `kinepilot.db`）
-4. 点击 **Apply** 开始部署。
+#### Method 1: one-click Blueprint import (recommended)
+1. Sign in at [render.com](https://render.com) → **New +** → **Blueprint**.
+2. Select your GitHub repository and target branch (`main` or `dev-cxy`). Render detects `render.yaml` in the repository root.
+3. If you want real LLM reasoning and real notifications, fill in the optional environment variables (leave them empty to use the rule engine and preview mode automatically):
+   - `GEMINI_API_KEY`: Gemini API key (enables the real planning agent, care agent and red-team test)
+   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`: Telegram bot credentials (enables real reminder messages)
+   - `KINEPILOT_DB`: optional database path (defaults to `kinepilot.db` in the current directory)
+4. Click **Apply** to deploy.
 
-#### 方式 2：手动创建 Web Service
-1. **New +** → **Web Service** → 连接 GitHub 仓库。
-2. 参数填写：
-   - **Root Directory**：留空
-   - **Runtime**：`Python 3`
-   - **Build Command**：`pip install -r requirements.txt`
-   - **Start Command**：`python seed_demo.py && uvicorn server:app --host 0.0.0.0 --port $PORT`
-   - **Health Check Path**：`/api/health`
-3. Environment Variables 添加 `PYTHON_VERSION` = `3.12.8`，按需补充 `GEMINI_API_KEY` 等变量。
+#### Method 2: create a Web Service manually
+1. **New +** → **Web Service** → connect the GitHub repository.
+2. Fill in these settings:
+   - **Root Directory:** leave empty
+   - **Runtime:** `Python 3`
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `python seed_demo.py && uvicorn server:app --host 0.0.0.0 --port $PORT`
+   - **Health Check Path:** `/api/health`
+3. Add the environment variable `PYTHON_VERSION` = `3.12.8`, then add `GEMINI_API_KEY` and any other optional variables.
 
-### 方案 B：Railway（不休眠，现场演示更稳）
-1. 登录 [railway.com](https://railway.com) → **New Project** → **Deploy from GitHub repo** → 选择仓库。
-2. Railway 会自动读取根目录下的 `railway.json` 和 `Procfile`。
-3. 在 **Variables** 中按需添加 `GEMINI_API_KEY`、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`。
-4. 进入 **Settings → Networking**，点击 **Generate Domain** 生成公网 HTTPS 域名。
+### Option B: Railway (does not sleep; more reliable for a live demo)
+1. Sign in at [railway.com](https://railway.com) → **New Project** → **Deploy from GitHub repo** → select the repository.
+2. Railway reads `railway.json` and `Procfile` from the repository root automatically.
+3. Add `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` in **Variables** as needed.
+4. Go to **Settings → Networking** and click **Generate Domain** to obtain a public HTTPS domain.
 
-### 后端部署验收
-部署完成后，在浏览器打开：
+### Verify the backend
+After deployment, open this URL in a browser:
 ```text
-https://<你的后端域名>/api/health
+https://<your-backend-domain>/api/health
 ```
-返回类似 JSON 即代表后端正常上线：
+A JSON response like the one below means the backend is running:
 ```json
 {
   "ok": true,
@@ -89,41 +89,54 @@ https://<你的后端域名>/api/health
   "telegram": false
 }
 ```
-*(若未配 `GEMINI_API_KEY`，`"agent"` 会显示 `"rules"`，属于正常降级。)*
+*(Without `GEMINI_API_KEY`, `"agent"` shows `"rules"`; that is the normal fallback.)*
 
 ---
 
-## 5. 第二步：部署前端（Vercel）
+## 5. Step 2: deploy the frontend (Vercel)
 
-1. 登录 [vercel.com](https://vercel.com) → **Add New…** → **Project** → 导入同一个 GitHub 仓库。
-2. **关键配置（务必逐项核对）：**
-   - **Framework Preset**：`Next.js`
-   - **Root Directory**：点击 **Edit**，选择 **`frontend`**（⚠️ 必改，否则会找不到 `package.json`）
-   - **Production Branch**：与你推送的分支一致（`main` 或 `dev-cxy`）
-3. **Environment Variables** 添加一条：
-   - **Name**：`NEXT_PUBLIC_API_ORIGIN`（或 `API_ORIGIN`）
-   - **Value**：`https://<你的后端域名>`（例如 `https://kinepilot-api.onrender.com`，带不带末尾 `/` 均可，已自动兼容）
-4. 点击 **Deploy**，等待 1–2 分钟构建完成即可访问前端 HTTPS 地址（如 `https://kinepilot.vercel.app`）。
+1. Sign in at [vercel.com](https://vercel.com) → **Add New…** → **Project** → import the same GitHub repository.
+2. **Critical settings (check each one):**
+   - **Framework Preset:** `Next.js`
+   - **Root Directory:** click **Edit** and choose **`frontend`** (required; otherwise Vercel cannot find `package.json`)
+   - **Production Branch:** the branch you pushed (`main` or `dev-cxy`)
+3. Add one **Environment Variable**:
+   - **Name:** `NEXT_PUBLIC_API_ORIGIN` (or `API_ORIGIN`)
+   - **Value:** `https://<your-backend-domain>` (for example, `https://kinepilot-api.onrender.com`; a trailing `/` is optional and handled automatically)
+4. Click **Deploy**. After 1–2 minutes the frontend HTTPS URL is ready (for example, `https://kinepilot.vercel.app`).
 
-> **重要提醒：** `frontend/next.config.ts` 的 `rewrites` 是在 **Vercel 构建阶段** 注入的。如果后续你更换了后端域名并修改了 `NEXT_PUBLIC_API_ORIGIN`，必须进入 Vercel 项目的 **Deployments → 右侧菜单 → Redeploy** 重新构建一次才会生效。
-
----
-
-## 6. 第三步：上线后全链路验收清单
-
-1. **右上角状态灯**：打开 `https://<你的前端域名>/dashboard`，右上角应显示 **`API Live`**（绿点），且 ROM 曲线展示 `Alex`、`Mei`、`Sam` 中的 10 天演示故事。
-2. **Onboarding PDF 解析**：进入 `/onboarding`，上传 `samples/Simulated_ACL_Week4_Discharge.pdf`，确认页面显示 `parsed server-side`。
-3. **HTTPS 摄像头与离线模型**：进入 `/train`，点击 **`Enable camera`** 确认摄像头授权弹窗正常，绿/红骨架与 `3D world_landmarks` 角度平滑跳动；点 **`Simulated Pose`** 可在无摄像头设备上验证完整流程。
-4. **安全护栏验证**：训练结束将疼痛滑块拉到 `VAS >= 6` 提交，确认触发红色 **`SAFETY PAUSE`** 与 `0 reps` 拦截。
-5. **临床分诊与红队测试**：进入 `/clinician`，确认可以看到风险患者（Mei / Sam），点击 **Run now**（Care agent）和 **Run test**（Red-team test）均能返回真实日志。
+> **Important:** the `rewrites` in `frontend/next.config.ts` are baked in **during the Vercel build**. If you change the backend domain or `NEXT_PUBLIC_API_ORIGIN` later, go to **Deployments → … → Redeploy** so the build picks up the new value.
 
 ---
 
-## 7. 常见排查（Troubleshooting）
+## 6. Step 3: end-to-end acceptance checklist after deployment
 
-| 现象 | 原因 | 解决方法 |
+1. **Status light (top right):** open `https://<your-frontend-domain>/dashboard`. It should show **`API Live`** (green dot), and the ROM chart should show the 10-day demo story for `Alex`, `Mei` and `Sam`.
+2. **Onboarding PDF parsing:** open `/onboarding` and upload `samples/Simulated_ACL_Week4_Discharge.pdf`. The page should say `parsed server-side`.
+3. **HTTPS camera and offline model:** open `/train` and click **`Enable camera`**. The camera permission prompt should appear and the green/red skeleton with `3D world_landmarks` angles should move smoothly. Use **`Simulated Pose`** on a machine without a camera to exercise the full flow.
+4. **Safety guardrail:** finish a session with the pain slider at `VAS >= 6` and submit. The red **`SAFETY PAUSE`** and `0 reps` block should trigger.
+5. **Clinician triage and red-team test:** open `/clinician`, confirm that the at-risk patients (Mei / Sam) are listed, then click **Run now** (care agent) and **Run test** (red-team test); both should return real logs.
+
+---
+
+## 7. Troubleshooting
+
+| Symptom | Cause | Fix |
 |---|---|---|
-| Render 免费版首次打开右上角显示 `Auto`（离线兜底） | Render 免费实例 15 分钟无请求会自动休眠，唤醒需要 30–50 秒 | 先访问一次 `https://<后端域名>/api/health` 唤醒，再刷新前端页面 |
-| 昨晚录入的测试数据第二天重置回默认演示数据 | Render/Railway 免费容器磁盘非持久化，每次重启执行 `python seed_demo.py` 重新初始化 | 属于预期演示行为；如需持久化需挂载 Volume 并将 `KINEPILOT_DB` 指向持久化目录 |
-| Vercel 构建日志报错找不到 `package.json` | 忘记设置前端根目录 | Vercel **Settings → General → Root Directory** 改为 `frontend` 后 Redeploy |
-| 前端请求 `/api/*` 返回 404 或一直走 Mock | `NEXT_PUBLIC_API_ORIGIN` 未配、写错，或配完后没 Redeploy | 检查后端 `/api/health` 可访问后，在 Vercel 核对环境变量并触发一次 **Redeploy** |
+| Top right shows `Auto` (offline fallback) on first open of a Render free instance | Render free instances sleep after 15 minutes without requests and need 30–50 s to wake | Open `https://<backend-domain>/api/health` once to wake it, then refresh the frontend |
+| Test data entered yesterday resets to the default demo data today | Free Render/Railway disks are ephemeral; each restart runs `python seed_demo.py` | Expected demo behaviour. For persistence, attach a Volume and point `KINEPILOT_DB` at a persistent directory |
+| Vercel build log says it cannot find `package.json` | Frontend root directory was not set | Set **Settings → General → Root Directory** to `frontend` and Redeploy |
+| `/api/*` returns 404 or the UI stays in Mock mode | `NEXT_PUBLIC_API_ORIGIN` is missing, wrong, or was changed without a Redeploy | Check that the backend `/api/health` is reachable, verify the Vercel environment variable, then trigger a **Redeploy** |
+
+---
+
+## 8. GitHub Pages static demo (judge access)
+
+The repository publishes a static browser demo at:
+
+**https://genie-linkpilot-xmum.github.io/GENE-Link/** (redirects to `/GENE-Link/dashboard/`)
+
+It is built from the frontend and hosted on the `gh-pages` branch. It runs the patient-side UI and the
+deterministic browser fallback without a backend, so it needs no install or API key. The clinician
+triage, care agent, red-team test, Telegram nudges and Gemini calls need the full local app (or the
+cloud deployment above). All data in the demo is simulated.
