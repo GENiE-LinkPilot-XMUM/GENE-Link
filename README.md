@@ -7,7 +7,9 @@ the final word.
 
 > **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
-[![KinePilot demo video, 3 min](https://img.youtube.com/vi/3GuojbiyOPQ/hqdefault.jpg)](https://youtu.be/3GuojbiyOPQ)
+[![Watch the 3-minute KinePilot demo on YouTube](docs/screenshots/demo-cover.jpg)](https://youtu.be/3GuojbiyOPQ)
+
+**▶ [Watch the 3-min demo on YouTube](https://youtu.be/3GuojbiyOPQ)** · [demo page](submission/README.md)
 
 ## Links
 
@@ -18,6 +20,7 @@ the final word.
 - **Demo script and shot list:** [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
 - **Tests and validation:** [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md)
 - **Deployment notes:** [docs/DEPLOY.md](docs/DEPLOY.md)
+- **Handover notes:** [docs/CHANGES.md](docs/CHANGES.md)
 - **Local app** (after `start.bat` / `start.sh`): http://localhost:3000 · API docs: http://localhost:8000/docs
 
 ## Quick start for judges (one command)
@@ -356,13 +359,7 @@ render.yaml, railway.json, Procfile, frontend/vercel.json   deployment configs
 ## Competition submission
 
 KinePilot was built for the **XMUM AI Agent Innovation Competition 2026**.
-
-- **Demo video (3 min, YouTube):** [Watch KinePilot in action](https://youtu.be/3GuojbiyOPQ)
-- One-page submission summary: [`SUBMISSION.md`](SUBMISSION.md)
-- Demo script and video shot list: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)
-- Checks, rehearsal and submission checklist: [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md)
-- Project proposal (Word): [`docs/KinePilot_Proposal.docx`](docs/KinePilot_Proposal.docx)
-- Handover notes: [`docs/CHANGES.md`](docs/CHANGES.md)
+The demo video (https://youtu.be/3GuojbiyOPQ), submission summary, proposal and every other link are in [Links](#links).
 
 All demo data is simulated; no personal, non-public or confidential information is included in this repository.
 

@@ -2,7 +2,7 @@
 
 Team GENE-Link · XMUM AI Agent Innovation Competition 2026
 
-[![KinePilot demo video, 3 min](https://img.youtube.com/vi/3GuojbiyOPQ/hqdefault.jpg)](https://youtu.be/3GuojbiyOPQ)
+[![Watch the 3-minute KinePilot demo on YouTube](../docs/screenshots/demo-cover.jpg)](https://youtu.be/3GuojbiyOPQ)
 
 **Watch on YouTube:** https://youtu.be/3GuojbiyOPQ (3:00)
 
