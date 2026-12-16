@@ -35,6 +35,9 @@ Optional, for the live LLM paths: set `GEMINI_API_KEY` in the environment before
 
 ## What to try (about 3 minutes)
 
+This walkthrough uses the full local app; the static browser demo above covers the patient screens
+(Today, Train, My record), while the clinician and agent flows need the local app.
+
 1. **Today** (home): Alex's streak, a range-of-motion chart that never crosses the safe cap, the daily training slot.
 2. **Train**: choose **Simulated Pose** (no camera needed) and press **Start Session**; tick **Inject fault** under
    *Sensor & Demo Options* to see a form fault flagged. With a camera: **Live Camera**, front view, whole body in
