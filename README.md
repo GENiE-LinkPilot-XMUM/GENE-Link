@@ -124,6 +124,7 @@ UI, so a reviewer can see exactly what the agent did and where the code overrule
 | Demonstration videos for the preset mode | **not bundled** — drop your own clips into `frontend/public/demo-videos/` (see the README there) |
 | Telegram / SMTP nudge | **real when configured**; otherwise the API returns `delivered: false` and the UI says so |
 | Preset patient records | **synthetic** — generate them with `make_mock_pdf.py` |
+| Frontend dependencies | **prototype** — `npm audit` (16 Dec 2026) reports known advisories in `next` 15, `postcss` and `sharp`; the fix is the Next 16 major upgrade, planned with a full re-test before any public deployment. The demo runs locally and does not process user-uploaded images |
 
 ## Run
 
