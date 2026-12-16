@@ -59,7 +59,7 @@ Before a demo: `python seed_demo.py` so the dashboard and `/clinician` show a re
 | Human smartphone-goniometer MAE study | after the competition (pilot) | **not done** — no human goniometer values are claimed; the deck states the protocol as next, not completed |
 | Clinical check of caps and thresholds (15 deg lag, 0.07 valgus, phase table) | after the competition (pilot) | planned; clinician sign-off pending |
 | Telegram bot token for the live nudge demo (env var only, never commit) | Yeo Jin Hong | done |
-| Presentation slides (15 slides, English) | Stephanie, Yeo Jin Hong | **done** — PDF and editable PPTX in `submission/` |
+| Presentation slides (14 slides, English) | Stephanie, Yeo Jin Hong | **done** — PDF and editable PPTX in `submission/` |
 | Exercise demo clips for the on-site camera backup | Yang JiaHui (Jacky) | prepared locally for the 20 Dec on-site backup; not required for the online form and not bundled in this repository |
 | Browser demo on GitHub Pages | team | **live** — https://genie-linkpilot-xmum.github.io/GENE-Link/ (static patient flow; backend-dependent pages need the full app) |
 

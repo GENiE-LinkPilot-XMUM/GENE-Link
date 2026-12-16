@@ -7,7 +7,7 @@ the final word.
 
 > **Prototype only.** Simulated records and volunteer demo data. Not a medical device, not medical advice.
 
-[![KinePilot demo video, 3 min](https://img.youtube.com/vi/3GuojbiyOPQ/hqdefault.jpg)](https://youtu.be/3GuojbiyOPQ)
+[![Watch the 3-minute KinePilot demo on YouTube](docs/screenshots/demo-cover.jpg)](https://youtu.be/3GuojbiyOPQ)
 
 ## Links
 

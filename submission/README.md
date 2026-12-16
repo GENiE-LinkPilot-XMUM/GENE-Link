@@ -13,7 +13,7 @@ the smallest safe action, and tells the clinician who needs attention and why. T
 
 | Required material | File / access |
 |---|---|
-| **Presentation slides** | [KinePilot_Roadshow.pdf](KinePilot_Roadshow.pdf) (final, 15 slides) · [editable PPTX](KinePilot_Roadshow.pptx) |
+| **Presentation slides** | [KinePilot_Roadshow.pdf](KinePilot_Roadshow.pdf) (final, 14 slides) · [editable PPTX](KinePilot_Roadshow.pptx) |
 | **AI Agent prototype (MVP)** | [Browser demo](https://genie-linkpilot-xmum.github.io/GENE-Link/) · [source code](https://github.com/GENiE-LinkPilot-XMUM/GENE-Link) · [local run instructions](../SUBMISSION.md#access-the-prototype-mvp) |
 | **Project proposal (Word, optional)** | [KinePilot_Proposal.docx](../docs/KinePilot_Proposal.docx) |
 
@@ -29,7 +29,7 @@ the smallest safe action, and tells the clinician who needs attention and why. T
 
 ## Demo video (3 min)
 
-[![KinePilot demo video, 3 min](https://img.youtube.com/vi/3GuojbiyOPQ/hqdefault.jpg)](https://youtu.be/3GuojbiyOPQ)
+[![Watch the 3-minute KinePilot demo on YouTube](../docs/screenshots/demo-cover.jpg)](https://youtu.be/3GuojbiyOPQ)
 
 **Watch on YouTube:** https://youtu.be/3GuojbiyOPQ (3:00)
 
