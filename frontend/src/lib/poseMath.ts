@@ -128,7 +128,6 @@ export function selectSide(
   landmarks2D: Point2D[],
   preferred: TargetSide
 ): "L" | "R" {
-  if (preferred === "L" || preferred === "R") return preferred;
   const score = (k: "L" | "R") => {
     const idx = SIDE_INDICES[k];
     return (
@@ -137,7 +136,19 @@ export function selectSide(
       (landmarks2D[idx.ankle]?.visibility ?? 0)
     );
   };
-  return score("L") >= score("R") ? "L" : "R";
+  const sL = score("L");
+  const sR = score("R");
+  if (preferred === "L" || preferred === "R") {
+    const chosen = preferred === "L" ? sL : sR;
+    const other = preferred === "L" ? sR : sL;
+    // If the locked surgical side is occluded in a side-view shot (facing the other way),
+    // fall back to the clearly visible camera-facing leg rather than dropping the skeleton.
+    if (chosen < 1.35 && other >= 1.95) {
+      return preferred === "L" ? "R" : "L";
+    }
+    return preferred;
+  }
+  return sL >= sR ? "L" : "R";
 }
 
 export function extractBiomechanics(
